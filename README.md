@@ -64,9 +64,15 @@ Varanda saves after layout changes, renames, swaps, divider releases and returns
 
 ## Clear command history
 
-At a Varanda Bash prompt, run `varanda clear` and confirm with **y**. This removes the current terminal’s Bash history from memory and its saved history file. Press Enter to cancel. Other terminals keep their histories.
+To clear the commands you recall with the **Up Arrow** in the current terminal, run this at a Varanda Bash prompt.
 
-The output on screen and in scrollback stays visible. The ordinary Linux `clear` command is unchanged. This is not a secure erasure tool.
+```bash
+varanda clear
+```
+
+Type **y** and press **Enter** to confirm, or press **Enter** alone to cancel.
+
+Once confirmed, Varanda clears this terminal’s Bash history from memory and its saved history file. Other terminals keep their histories. Text already on screen and in scrollback stays visible. The standard `clear` command still works as usual. This is not a secure erasure tool.
 
 New terminals load the command automatically. To enable it in a terminal you already have open, run the following once after updating.
 
