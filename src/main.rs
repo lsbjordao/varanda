@@ -387,6 +387,35 @@ fn swap_terminal(n: &str, p: &str) -> Result<()> {
     ])?;
     save(n)
 }
+// tmux starts a separate process for each click or F12 press. Keep the
+// lock file in place: all processes must lock the same inode, even on exit.
+fn try_dialog_lock(workspace: &str) -> Result<Option<fs::File>> {
+    use std::os::unix::io::AsRawFd;
+    extern "C" {
+        fn flock(fd: std::os::raw::c_int, operation: std::os::raw::c_int) -> std::os::raw::c_int;
+    }
+    const LOCK_EX: i32 = 2;
+    const LOCK_NB: i32 = 4;
+    let lock = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(base().join(format!(".dialog-{workspace}.lock")))
+        .map_err(err)?;
+    // SAFETY: the owned File keeps the descriptor valid throughout flock.
+    // Linux releases the lock on close, including after an abnormal exit.
+    if unsafe { flock(lock.as_raw_fd(), LOCK_EX | LOCK_NB) } == 0 {
+        return Ok(Some(lock));
+    }
+    let error = std::io::Error::last_os_error();
+    if error.kind() == std::io::ErrorKind::WouldBlock {
+        Ok(None)
+    } else {
+        Err(err(error))
+    }
+}
+
 fn menu(p: &str, mode: &str) -> Result<()> {
     if !pane_id(p) {
         return Err("Invalid terminal".into());
@@ -395,8 +424,13 @@ fn menu(p: &str, mode: &str) -> Result<()> {
     if !valid(&n) {
         return Err("Invalid workspace".into());
     }
+    if mode == "autosave" {
+        return save(&n);
+    }
+    let Some(_dialog_guard) = try_dialog_lock(&n)? else {
+        return Ok(());
+    };
     match mode {
-        "autosave" => return save(&n),
         "rename" => return rename_terminal(&n, p),
         "swap" => return swap_terminal(&n, p),
         _ => {}
