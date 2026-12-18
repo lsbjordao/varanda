@@ -317,16 +317,18 @@ fn menu(p: &str) -> Result<()> {
     let Some(action) = dialog(&[
         "--list",
         "--title=Varanda · Terminais",
-        "--height=460",
+        "--height=535",
         "--width=410",
         "--column=Ação",
         "--ok-label=Escolher",
         "--cancel-label=Voltar",
-        "Dividir lado a lado",
-        "Dividir acima e abaixo",
+        "Novo terminal à direita",
+        "Novo terminal abaixo",
         "Renomear terminal",
         "Maximizar ou restaurar",
-        "Equilibrar painéis",
+        "Organizar lado a lado",
+        "Organizar um acima do outro",
+        "Organizar em grade automática",
         "Salvar agora",
         "Fechar terminal",
         "Encerrar workspace",
@@ -335,14 +337,21 @@ fn menu(p: &str) -> Result<()> {
         return Ok(());
     };
     match action.as_str() {
-        "Dividir lado a lado" | "Dividir acima e abaixo" => {
+        "Novo terminal à direita" | "Novo terminal abaixo" => {
             let Some(d) = folder()? else { return Ok(()) };
             let Some(l) = ask("Nome do terminal", "Shell")? else {
                 return Ok(());
             };
             spawn(
                 &n,
-                Some((p, if action.contains("lado") { "-h" } else { "-v" })),
+                Some((
+                    p,
+                    if action == "Novo terminal à direita" {
+                        "-h"
+                    } else {
+                        "-v"
+                    },
+                )),
                 &uid(),
                 &l,
                 &d,
@@ -359,7 +368,13 @@ fn menu(p: &str) -> Result<()> {
         "Maximizar ou restaurar" => {
             cmd(&["resize-pane", "-Z", "-t", p])?;
         }
-        "Equilibrar painéis" => {
+        "Organizar lado a lado" => {
+            cmd(&["select-layout", "-t", p, "even-horizontal"])?;
+        }
+        "Organizar um acima do outro" => {
+            cmd(&["select-layout", "-t", p, "even-vertical"])?;
+        }
+        "Organizar em grade automática" => {
             cmd(&["select-layout", "-t", p, "tiled"])?;
         }
         "Fechar terminal" => {
