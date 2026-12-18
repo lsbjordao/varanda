@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 const SOCKET: &str = "varanda-v2";
-const BAR: &str = include_str!("toolbar.conf");
+const BAR: &str = include_str!("bar.conf");
 type Result<T> = std::result::Result<T, String>;
 
 fn tmux() -> Command {

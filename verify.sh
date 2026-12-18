@@ -6,7 +6,7 @@ socket="varanda-test-$$-$RANDOM"
 testmux() { tmux -L "$socket" -f /dev/null "$@"; }
 testmux new-session -d -s test -x 120 -y 36 -c "$PWD"
 trap 'testmux kill-server 2>/dev/null || true' EXIT
-testmux source-file - < src/toolbar.conf
+testmux source-file - < src/bar.conf
 testmux list-keys -T root MouseDown1StatusRight | grep -q run-shell
 testmux split-window -h -c '#{pane_current_path}'
 testmux split-window -v -c '#{pane_current_path}'
