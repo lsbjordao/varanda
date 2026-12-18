@@ -1,4 +1,8 @@
 [package]
 name = "varanda"
-version = "0.2.0"
+version = "0.1.0"
 edition = "2021"
+description = "A mouse-friendly workspace manager for Bash and tmux on Linux"
+repository = "https://github.com/lsbjordao/varanda"
+readme = "README.md"
+keywords = ["terminal", "tmux", "workspace", "linux", "bash"]

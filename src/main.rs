@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 const SOCKET: &str = "varanda-v2";
-const BAR: &str = include_str!("barra.conf");
+const BAR: &str = include_str!("bar.conf");
 type Result<T> = std::result::Result<T, String>;
 
 fn tmux() -> Command {
@@ -17,11 +17,11 @@ fn dialog(args: &[&str]) -> Result<Option<String>> {
     let out = Command::new("zenity")
         .args(args)
         .output()
-        .map_err(|e| format!("Zenity indisponível: {e}"))?;
+        .map_err(|e| format!("Zenity unavailable: {e}"))?;
     match out.status.code() {
         Some(0) => Ok(Some(
             String::from_utf8(out.stdout)
-                .map_err(|_| "É preciso usar UTF-8")?
+                .map_err(|_| "UTF-8 is required.")?
                 .trim_end_matches('\n')
                 .to_string(),
         )),
@@ -50,7 +50,7 @@ fn list() -> Result<String> {
             "#{session_name} #{session_windows} #{session_attached}",
         ])
         .output()
-        .map_err(|e| format!("tmux indisponível: {e}"))?;
+        .map_err(|e| format!("tmux unavailable: {e}"))?;
     let err = String::from_utf8_lossy(&out.stderr);
     if !out.status.success()
         && !err.contains("no server running")
@@ -62,7 +62,15 @@ fn list() -> Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-fn configure() -> Result<()> {
+fn configure(exe: &Path) -> Result<()> {
+    // Pass the path as data, never as tmux configuration or shell code.
+    let bin = exe
+        .to_str()
+        .ok_or("The installation path must be valid UTF-8.")?;
+    if !exe.is_file() {
+        return Err("Varanda has moved. Reopen the launcher from its new location.".into());
+    }
+    cmd(&["set-environment", "-g", "VARANDA_BIN", bin])?;
     let mut child = tmux()
         .args(["source-file", "-"])
         .stdin(Stdio::piped())
@@ -72,12 +80,12 @@ fn configure() -> Result<()> {
         .stdin
         .take()
         .unwrap()
-        .write_all(bar()?.as_bytes())
+        .write_all(BAR.as_bytes())
         .map_err(|e| e.to_string())?;
     if child.wait().map_err(|e| e.to_string())?.success() {
         Ok(())
     } else {
-        Err("Falha ao configurar a barra. Verifique a versão do tmux.".into())
+        Err("Could not load the toolbar. Check your tmux version.".into())
     }
 }
 
@@ -87,17 +95,6 @@ use std::{
     path::PathBuf,
     time::{SystemTime, UNIX_EPOCH},
 };
-fn bar() -> Result<String> {
-    let exe = env::current_exe().map_err(err)?;
-    let bin = exe.to_str().ok_or("Caminho inválido")?;
-    if !bin
-        .bytes()
-        .all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b))
-    {
-        return Err("Instale em caminho simples, sem espaços.".into());
-    }
-    Ok(BAR.replace("VARANDA_BIN", bin))
-}
 fn err(e: std::io::Error) -> String {
     e.to_string()
 }
@@ -126,10 +123,11 @@ fn init() -> Result<()> {
             .file_type()
             .is_symlink()
         {
-            return Err("Pasta de configuração é um link".into());
+            return Err("The settings directory must not be a symbolic link.".into());
         }
         fs::set_permissions(d, fs::Permissions::from_mode(0o700)).map_err(err)?;
     }
+    write_private(&base().join("clear.bash"), include_str!("clear.bash"))?;
     write_private(&base().join("terminal.bash"), include_str!("terminal.bash"))
 }
 fn cmd(a: &[&str]) -> Result<String> {
@@ -138,13 +136,15 @@ fn cmd(a: &[&str]) -> Result<String> {
         return Err(String::from_utf8_lossy(&o.stderr).into_owned());
     }
     Ok(String::from_utf8(o.stdout)
-        .map_err(|_| "UTF-8 inválido")?
+        .map_err(|_| "Invalid UTF-8")?
         .trim_end_matches('\n')
         .into())
 }
 fn ask(title: &str, def: &str) -> Result<Option<String>> {
     let s = dialog(&[
         "--entry",
+        "--cancel-label=Cancel",
+        "--ok-label=OK",
         "--title=Varanda",
         "--text",
         title,
@@ -152,7 +152,7 @@ fn ask(title: &str, def: &str) -> Result<Option<String>> {
     ])?;
     if let Some(n) = &s {
         if !valid(n) {
-            return Err("Use 1–32 letras ASCII, números, _ ou hífen, sem hífen inicial.".into());
+            return Err("Use 1–32 ASCII letters, digits, underscores or hyphens. Do not start with a hyphen.".into());
         }
     }
     Ok(s)
@@ -166,8 +166,10 @@ fn folder() -> Result<Option<String>> {
     };
     dialog(&[
         "--file-selection",
+        "--cancel-label=Cancel",
+        "--ok-label=Choose",
         "--directory",
-        "--title=Pasta inicial do terminal",
+        "--title=Choose a starting folder",
         &format!("--filename={start}"),
     ])
 }
@@ -178,8 +180,8 @@ fn confirm(s: &str) -> Result<bool> {
         "--title=Varanda",
         "--text",
         s,
-        "--ok-label=Confirmar",
-        "--cancel-label=Cancelar",
+        "--ok-label=Confirm",
+        "--cancel-label=Cancel",
     ])?
     .is_some())
 }
@@ -200,7 +202,9 @@ fn path_ok(d: &str) -> bool {
 }
 fn spawn(n: &str, parent: Option<(&str, &str)>, id: &str, label: &str, d: &str) -> Result<String> {
     if !valid(n) || !valid(id) || !valid(label) || !path_ok(d) {
-        return Err(format!("Revise nomes e pasta (existente, sem #): {d}"));
+        return Err(format!(
+            "Check the names and choose an existing folder without # or control characters. {d}"
+        ));
     }
     let history = base().join("history").join(format!("{id}.history"));
     fs::OpenOptions::new()
@@ -235,7 +239,7 @@ fn spawn(n: &str, parent: Option<(&str, &str)>, id: &str, label: &str, d: &str) 
 }
 fn save(n: &str) -> Result<()> {
     if !valid(n) {
-        return Err("Nome inválido".into());
+        return Err("Invalid name".into());
     }
     let t = format!("={n}:");
     let layout = cmd(&["display-message", "-p", "-t", &t, "#{window_layout}"])?;
@@ -252,13 +256,13 @@ fn save(n: &str) -> Result<()> {
 }
 fn parse(s: &str) -> Result<(&str, Vec<Vec<&str>>)> {
     let mut lines = s.lines();
-    let layout = lines.next().ok_or("Sem layout")?;
+    let layout = lines.next().ok_or("Missing layout")?;
     if layout.is_empty()
         || !layout
             .bytes()
             .all(|b| b.is_ascii_hexdigit() || b"x,{}[]".contains(&b))
     {
-        return Err("Layout inválido".into());
+        return Err("Invalid layout".into());
     }
     let mut rows = vec![];
     for line in lines {
@@ -270,14 +274,14 @@ fn parse(s: &str) -> Result<(&str, Vec<Vec<&str>>)> {
             || !path_ok(v[4])
         {
             return Err(
-                "Painel sem nome interno ou pasta indisponível. Verifique o arquivo do workspace."
+                "A terminal ID, name or directory is missing or invalid. Check the workspace file."
                     .into(),
             );
         }
         rows.push(v);
     }
     if rows.is_empty() {
-        return Err("Sem terminais".into());
+        return Err("No terminals found".into());
     }
     Ok((layout, rows))
 }
@@ -309,61 +313,151 @@ fn restore(n: &str) -> Result<()> {
     }
     Ok(())
 }
-fn menu(p: &str) -> Result<()> {
+fn rename_terminal(n: &str, p: &str) -> Result<()> {
+    let old = cmd(&["display-message", "-p", "-t", p, "#{@label}"])?;
+    if let Some(label) = ask("Terminal name", &old)? {
+        cmd(&["set-option", "-p", "-t", p, "@label", &label])?;
+        save(n)?;
+    }
+    Ok(())
+}
+fn pane_id(p: &str) -> bool {
+    p.strip_prefix('%').map_or(false, |v| {
+        !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit())
+    })
+}
+fn swap_terminal(n: &str, p: &str) -> Result<()> {
+    let rows = cmd(&["list-panes", "-t", p, "-F", "#{pane_id} #{@label}"])?;
+    let panes: Vec<_> = rows
+        .lines()
+        .filter_map(|r| r.split_once(' '))
+        .filter(|(id, l)| pane_id(id) && valid(l))
+        .collect();
+    let (_, label) = panes
+        .iter()
+        .find(|(id, _)| *id == p)
+        .ok_or("Terminal unavailable")?;
+    if panes.len() < 2 {
+        cmd(&[
+            "display-message",
+            "-t",
+            p,
+            "Open another terminal to swap positions.",
+        ])?;
+        return Ok(());
+    }
+    let title = format!("--text=Swap {label} with which terminal?");
+    let mut args = vec![
+        "--list",
+        "--title=Varanda · Swap positions",
+        &title,
+        "--width=390",
+        "--height=285",
+        "--column=ID",
+        "--column=Terminal",
+        "--print-column=1",
+        "--ok-label=Swap",
+        "--cancel-label=Cancel",
+    ];
+    for &(id, name) in &panes {
+        if id != p {
+            args.extend([id, name]);
+        }
+    }
+    let Some(target) = dialog(&args)? else {
+        return Ok(());
+    };
+    if target == p || !panes.iter().any(|(id, _)| *id == target) {
+        return Err("Invalid selection".into());
+    }
+    let current = cmd(&["list-panes", "-t", p, "-F", "#{pane_id} #{@label}"])?;
+    if current != rows {
+        return Err("The terminals have changed. Please select again.".into());
+    }
+    cmd(&[
+        "swap-pane",
+        "-s",
+        p,
+        "-t",
+        &target,
+        ";",
+        "select-pane",
+        "-t",
+        p,
+    ])?;
+    save(n)
+}
+fn menu(p: &str, mode: &str) -> Result<()> {
+    if !pane_id(p) {
+        return Err("Invalid terminal".into());
+    }
     let n = cmd(&["display-message", "-p", "-t", p, "#{session_name}"])?;
     if !valid(&n) {
-        return Err("Workspace inválido".into());
+        return Err("Invalid workspace".into());
+    }
+    match mode {
+        "autosave" => return save(&n),
+        "rename" => return rename_terminal(&n, p),
+        "swap" => return swap_terminal(&n, p),
+        _ => {}
     }
     let Some(action) = dialog(&[
         "--list",
-        "--title=Varanda · Terminais",
-        "--height=460",
+        "--title=Varanda · Terminals",
+        "--height=455",
         "--width=410",
-        "--column=Ação",
-        "--ok-label=Escolher",
-        "--cancel-label=Voltar",
-        "Dividir lado a lado",
-        "Dividir acima e abaixo",
-        "Renomear terminal",
-        "Maximizar ou restaurar",
-        "Equilibrar painéis",
-        "Salvar agora",
-        "Fechar terminal",
-        "Encerrar workspace",
+        "--column=Action",
+        "--ok-label=Choose",
+        "--cancel-label=Back",
+        "New terminal on the right",
+        "New terminal below",
+        "Swap positions…",
+        "Maximize or restore",
+        "Arrange side by side",
+        "Stack vertically",
+        "Arrange in a grid",
+        "Close terminal",
+        "End workspace",
     ])?
     else {
         return Ok(());
     };
     match action.as_str() {
-        "Dividir lado a lado" | "Dividir acima e abaixo" => {
+        "New terminal on the right" | "New terminal below" => {
             let Some(d) = folder()? else { return Ok(()) };
-            let Some(l) = ask("Nome do terminal", "Shell")? else {
+            let Some(l) = ask("Terminal name", "Shell")? else {
                 return Ok(());
             };
             spawn(
                 &n,
-                Some((p, if action.contains("lado") { "-h" } else { "-v" })),
+                Some((
+                    p,
+                    if action == "New terminal on the right" {
+                        "-h"
+                    } else {
+                        "-v"
+                    },
+                )),
                 &uid(),
                 &l,
                 &d,
             )?;
         }
-        "Renomear terminal" => {
-            if let Some(l) = ask(
-                "Nome do terminal",
-                &cmd(&["display-message", "-p", "-t", p, "#{@label}"])?,
-            )? {
-                cmd(&["set-option", "-p", "-t", p, "@label", &l])?;
-            }
-        }
-        "Maximizar ou restaurar" => {
+        "Swap positions…" => return swap_terminal(&n, p),
+        "Maximize or restore" => {
             cmd(&["resize-pane", "-Z", "-t", p])?;
         }
-        "Equilibrar painéis" => {
+        "Arrange side by side" => {
+            cmd(&["select-layout", "-t", p, "even-horizontal"])?;
+        }
+        "Stack vertically" => {
+            cmd(&["select-layout", "-t", p, "even-vertical"])?;
+        }
+        "Arrange in a grid" => {
             cmd(&["select-layout", "-t", p, "tiled"])?;
         }
-        "Fechar terminal" => {
-            if !confirm("Encerrar o processo deste terminal? Se for o último, o workspace será salvo e encerrado.")?{return Ok(())}
+        "Close terminal" => {
+            if !confirm("Stop the process in this terminal? Closing the last terminal saves and ends the workspace.")?{return Ok(())}
             save(&n)?;
             let last = cmd(&["display-message", "-p", "-t", p, "#{window_panes}"])? == "1";
             cmd(&["kill-pane", "-t", p])?;
@@ -371,19 +465,18 @@ fn menu(p: &str) -> Result<()> {
                 return Ok(());
             }
         }
-        "Encerrar workspace" => {
-            if confirm(&format!("Encerrar todos os processos de {n}? A configuração e os históricos serão preservados."))?{
- save(&n)?;cmd(&["kill-session","-t",&format!("={n}")])?;}
+        "End workspace" => {
+            if confirm(&format!(
+                "Stop all processes in {n}? The layout and command histories will be kept."
+            ))? {
+                save(&n)?;
+                cmd(&["kill-session", "-t", &format!("={n}")])?;
+            }
             return Ok(());
         }
-        "Salvar agora" => {}
         _ => return Ok(()),
     }
-    save(&n)?;
-    if action == "Salvar agora" {
-        cmd(&["display-message", "-t", p, "Workspace salvo"])?;
-    }
-    Ok(())
+    save(&n)
 }
 fn names() -> Result<Vec<String>> {
     let mut v = vec![];
@@ -408,7 +501,7 @@ fn live() -> Result<Vec<String>> {
         .map(str::to_string)
         .collect())
 }
-fn chooser() -> Result<bool> {
+fn chooser(exe: &Path) -> Result<bool> {
     let running = live()?;
     let mut all = names()?;
     for n in &running {
@@ -419,15 +512,15 @@ fn chooser() -> Result<bool> {
     let mut args = vec![
         "--list",
         "--title=Varanda",
-        "--text=Workspaces · Terminais",
+        "--text=Workspaces · Terminals",
         "--width=620",
         "--height=380",
         "--column=Workspace",
-        "--column=Estado",
-        "--column=Último registro",
-        "--ok-label=Abrir",
-        "--cancel-label=Sair",
-        "+ Novo workspace",
+        "--column=Status",
+        "--column=Last saved terminals",
+        "--ok-label=Open",
+        "--cancel-label=Quit",
+        "+ New workspace",
         "",
         "",
     ];
@@ -456,39 +549,36 @@ fn chooser() -> Result<bool> {
         args.extend([
             n.as_str(),
             if running.contains(n) {
-                "Ativo"
+                "Running"
             } else {
-                "Salvo"
+                "Saved"
             },
             s.as_str(),
         ]);
     }
-    args.extend(["− Excluir configuração", "", ""]);
+    args.extend(["− Remove saved workspace", "", ""]);
     let Some(choice) = dialog(&args)? else {
         return Ok(false);
     };
     if choice.is_empty() {
         return Ok(true);
     }
-    if choice == "− Excluir configuração" {
-        let mut del = vec![
-            "--list",
-            "--title=Excluir",
-            "--column=Workspaces encerrados",
-        ];
+    if choice == "− Remove saved workspace" {
+        let mut del = vec!["--list", "--title=Remove", "--column=Stopped workspaces"];
         del.extend(
             all.iter()
                 .filter(|n| !running.contains(n))
                 .map(String::as_str),
         );
         if del.len() == 3 {
-            return Err("Encerre o workspace antes de excluir sua configuração.".into());
+            return Err("End a workspace before removing its saved layout.".into());
         }
+        del.splice(2..2, ["--ok-label=Remove", "--cancel-label=Cancel"]);
         if let Some(n) = dialog(&del)? {
             if valid(&n)
                 && !live()?.contains(&n)
                 && confirm(&format!(
-                    "Excluir a configuração de {n}? As pastas e históricos serão mantidos."
+                    "Remove the saved layout for {n}? Folders and command histories will be kept."
                 ))?
             {
                 fs::remove_file(file(&n)).map_err(err)?;
@@ -496,15 +586,15 @@ fn chooser() -> Result<bool> {
         }
         return Ok(true);
     }
-    let n = if choice == "+ Novo workspace" {
-        let Some(n) = ask("Nome do workspace", "")? else {
+    let n = if choice == "+ New workspace" {
+        let Some(n) = ask("Workspace name", "")? else {
             return Ok(true);
         };
         if all.contains(&n) {
-            return Err("Workspace já existe".into());
+            return Err("This workspace already exists.".into());
         }
         let Some(d) = folder()? else { return Ok(true) };
-        let Some(l) = ask("Nome do primeiro terminal", "Shell")? else {
+        let Some(l) = ask("First terminal name", "Shell")? else {
             return Ok(true);
         };
         spawn(&n, None, &uid(), &l, &d)?;
@@ -512,20 +602,20 @@ fn chooser() -> Result<bool> {
         n
     } else {
         if !all.contains(&choice) {
-            return Err("Seleção inválida".into());
+            return Err("Invalid selection".into());
         }
         if !running.contains(&choice) {
             restore(&choice)?;
         }
         choice
     };
-    configure()?;
+    configure(exe)?;
     let status = tmux()
         .args(["attach-session", "-t", &format!("={n}")])
         .status()
         .map_err(err)?;
     if !status.success() {
-        return Err("Erro ao conectar".into());
+        return Err("Could not attach to the workspace.".into());
     }
     if live()?.contains(&n) {
         save(&n)?;
@@ -533,19 +623,37 @@ fn chooser() -> Result<bool> {
     Ok(true)
 }
 fn run() -> Result<()> {
-    init()?;
     let a: Vec<_> = env::args().collect();
-    if a.len() == 3 && a[1] == "menu" {
-        return menu(&a[2]);
+    if a.len() == 2 && matches!(a[1].as_str(), "--version" | "-V") {
+        println!("varanda {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
+    if a.len() == 2 && matches!(a[1].as_str(), "--help" | "-h") {
+        println!("Varanda {}\n\nUsage: varanda [OPTION]\n       varanda clear    Delete Bash command history in this Varanda terminal\n\n  (no option)   Open the workspace picker\n  --init        Prepare local settings and print their directory\n  --reload      Reload the toolbar on the running Varanda server\n  -V, --version Show the version\n  -h, --help    Show this help",env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
+    if a.get(1).map(String::as_str) == Some("clear") {
+        eprintln!("Run varanda clear at a Varanda Bash prompt. In an older pane, run varanda --reload and then source ~/.config/varanda/clear.bash first.");
+        std::process::exit(1);
+    }
+    init()?;
+    if a.len() == 3 && matches!(a[1].as_str(), "menu" | "rename" | "swap" | "autosave") {
+        return menu(&a[2], &a[1]);
+    }
+    if a.len() == 2 && a[1] == "--reload" {
+        return configure(&env::current_exe().map_err(err)?);
     }
     if a.len() == 2 && a[1] == "--init" {
         println!("{}", base().display());
         return Ok(());
     }
     if env::var_os("TMUX").is_some() || env::var_os("ZELLIJ").is_some() {
-        return Err("Abra fora do tmux e do Zellij.".into());
+        return Err("Start Varanda outside tmux and Zellij.".into());
     }
-    while chooser()? {}
+    // Linux appends " (deleted)" to /proc/self/exe after an in-place upgrade.
+    // Keep the original installation path across detach and picker cycles.
+    let exe = env::current_exe().map_err(err)?;
+    while chooser(&exe)? {}
     Ok(())
 }
 fn main() {
@@ -560,7 +668,7 @@ mod tests {
     use super::*;
     #[test]
     fn names() {
-        assert!(valid("Lista-Vermelha-MG"));
+        assert!(valid("Field-Notes"));
         for n in ["", "-a", "a.b", "a:b", "/tmp", "a b", "#S"] {
             assert!(!valid(n))
         }
@@ -582,9 +690,32 @@ mod tests {
         }
     }
     #[test]
+    fn pane_targets() {
+        assert!(pane_id("%0") && pane_id("%123"));
+        for bad in ["%", "0", "%1;", "%1 %2", "-t"] {
+            assert!(!pane_id(bad));
+        }
+    }
+    #[test]
     fn menu_binding() {
-        let b = bar().unwrap();
+        let b = BAR;
+        for binding in b.lines().filter(|line| line.contains("run-shell")) {
+            assert!(binding.contains(r#"'"$VARANDA_BIN" "#));
+        }
         assert!(b.contains("MouseDown1StatusRight run-shell"));
-        assert!(b.contains("F12 run-shell"))
+        assert!(b.contains("F12 run-shell"));
+        assert!(b.contains("range=user|rename"));
+        assert!(b.contains("range=user|swap"));
+        assert!(b.contains("MouseDrag1Border resize-pane -M"));
+        for area in [
+            "Border",
+            "Pane",
+            "Status",
+            "StatusLeft",
+            "StatusRight",
+            "StatusDefault",
+        ] {
+            assert!(b.contains(&format!("MouseDragEnd1{area} run-shell")));
+        }
     }
 }

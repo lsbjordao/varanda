@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 350" role="img" aria-labelledby="title desc">
+<title id="title">Varanda workspace example</title>
+<desc id="desc">Web workspace with Server and Tests side by side and a full-width Shell below.</desc>
+<rect width="960" height="350" rx="14" fill="#11191e"/>
+<rect x="12" y="12" width="936" height="38" rx="5" fill="#192532"/>
+<rect x="12" y="12" width="155" height="38" rx="5" fill="#87dec1"/>
+<rect x="839" y="12" width="109" height="38" rx="5" fill="#30475e"/>
+<g font-family="DejaVu Sans Mono,monospace" font-size="18" fill="#dce7ed">
+<text x="35" y="37" fill="#122431" font-weight="bold">Workspaces</text>
+<text x="190" y="37">Web</text><text x="264" y="37" fill="#98c6f7">Server</text>
+<text x="347" y="37" fill="#87dec1">✎    ⇄ Swap</text>
+<text x="513" y="37" fill="#98c6f7">3 panes</text><text x="860" y="37">Menu +</text>
+<path d="M14 77H29 M214 77H480V225H14 M480 77H502 M669 77H946 M480 225H946" stroke="#48616f" fill="none"/>
+<path d="M14 77H29 M214 77H480V225" stroke="#87dec1" fill="none"/>
+<text x="40" y="83" fill="#87dec1">Server · python</text><text x="514" y="83" fill="#98c6f7">Tests · bash</text>
+<text x="40" y="126"><tspan fill="#87dec1">~/web $ </tspan>python -m http.server</text>
+<text x="40" y="159" fill="#b0c1ca">Serving HTTP on port 8000</text>
+<text x="514" y="126"><tspan fill="#87dec1">~/web $ </tspan>cargo test</text>
+<text x="514" y="159" fill="#b0c1ca">running 5 tests</text>
+<text x="514" y="192" fill="#87dec1">5 passed · 0 failed</text>
+<rect x="29" y="210" width="156" height="30" fill="#11191e"/>
+<text x="40" y="231" fill="#98c6f7">Shell · bash</text>
+<text x="40" y="274"><tspan fill="#87dec1">~/web $ </tspan>git branch --show-current</text>
+<text x="40" y="308">main</text>
+</g></svg>
