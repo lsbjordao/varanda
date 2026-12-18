@@ -9,3 +9,6 @@ if [[ $(declare -p PROMPT_COMMAND 2>/dev/null) == "declare -a"* ]]; then
 else
     PROMPT_COMMAND="history -a"${PROMPT_COMMAND:+$'\n'"${PROMPT_COMMAND}"}
 fi
+if [[ -r "$HOME/.config/varanda/clear.bash" ]]; then
+    source "$HOME/.config/varanda/clear.bash"
+fi

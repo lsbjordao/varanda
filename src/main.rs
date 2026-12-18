@@ -127,6 +127,7 @@ fn init() -> Result<()> {
         }
         fs::set_permissions(d, fs::Permissions::from_mode(0o700)).map_err(err)?;
     }
+    write_private(&base().join("clear.bash"), include_str!("clear.bash"))?;
     write_private(&base().join("terminal.bash"), include_str!("terminal.bash"))
 }
 fn cmd(a: &[&str]) -> Result<String> {
@@ -628,8 +629,12 @@ fn run() -> Result<()> {
         return Ok(());
     }
     if a.len() == 2 && matches!(a[1].as_str(), "--help" | "-h") {
-        println!("Varanda {}\n\nUsage: varanda [OPTION]\n\n  (no option)   Open the workspace picker\n  --init        Prepare local settings and print their directory\n  --reload      Reload the toolbar on the running Varanda server\n  -V, --version Show the version\n  -h, --help    Show this help",env!("CARGO_PKG_VERSION"));
+        println!("Varanda {}\n\nUsage: varanda [OPTION]\n       varanda clear    Delete Bash command history in this Varanda terminal\n\n  (no option)   Open the workspace picker\n  --init        Prepare local settings and print their directory\n  --reload      Reload the toolbar on the running Varanda server\n  -V, --version Show the version\n  -h, --help    Show this help",env!("CARGO_PKG_VERSION"));
         return Ok(());
+    }
+    if a.get(1).map(String::as_str) == Some("clear") {
+        eprintln!("Run varanda clear at a Varanda Bash prompt. In an older pane, run varanda --reload and then source ~/.config/varanda/clear.bash first.");
+        std::process::exit(1);
     }
     init()?;
     if a.len() == 3 && matches!(a[1].as_str(), "menu" | "rename" | "swap" | "autosave") {

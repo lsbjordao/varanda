@@ -62,6 +62,19 @@ A reboot ends the live processes. Saved layouts survive. The last recorded foreg
 
 Varanda saves after layout changes, renames, swaps, divider releases and returns to the picker. An abrupt exit may lose recent changes. Mouse pointer feedback depends on tmux and your terminal.
 
+## Clear command history
+
+At a Varanda Bash prompt, run `varanda clear` and confirm with **y**. This removes the current terminal’s Bash history from memory and its saved history file. Press Enter to cancel. Other terminals keep their histories.
+
+The output on screen and in scrollback stays visible. The ordinary Linux `clear` command is unchanged. This is not a secure erasure tool.
+
+New terminals load the command automatically. To enable it in a terminal you already have open, run the following once after updating.
+
+```bash
+varanda --reload
+source ~/.config/varanda/clear.bash
+```
+
 ## Local data and privacy
 
 Varanda uses a separate tmux server named `varanda-v2` and one tmux window per workspace. The socket name is retained for compatibility. Create panes through Varanda so each gets an ID and a history file.
@@ -70,6 +83,7 @@ Varanda uses a separate tmux server named `varanda-v2` and one tmux window per w
 | --- | --- |
 | `~/.config/varanda/workspaces/` | Layouts, terminal names, IDs, focus, last programs and paths |
 | `~/.config/varanda/history/` | Plaintext Bash history per terminal |
+| `~/.config/varanda/clear.bash` | Bash integration for `varanda clear` |
 | `~/.config/varanda/terminal.bash` | Generated Bash startup script that loads your `~/.bashrc` |
 
 Use the up arrow at a Bash prompt to recall commands. Inside an interactive program, the program handles the arrow keys. Bash history settings still apply. Keep secrets out of command lines and keep this folder private. Varanda creates directories with mode 700 and files with mode 600.
@@ -96,7 +110,8 @@ Use `--reload` only while a Varanda server is running. It refreshes the toolbar.
 cargo test --locked
 cargo build --locked
 bash tests/upgrade.sh
+bash tests/history.sh
 bash verify.sh
 ```
 
-The upgrade regression uses temporary command doubles. The second script creates a separate tmux test server. For a desktop smoke test, create a disposable workspace, split it, rename and swap panes, then drag the divider. Detach and reconnect. End the workspace and reopen it to check paths, layout and separate histories.
+The upgrade regression uses temporary command doubles. The history test requires Python 3 and pexpect. It runs Bash in a temporary terminal with a simulated tmux identity. The final script creates a separate tmux test server. For a desktop smoke test, create a disposable workspace, split it, rename and swap panes, then drag the divider. Detach and reconnect. End the workspace and reopen it to check paths, layout and separate histories.
