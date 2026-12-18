@@ -1,0 +1,14 @@
+.tray { background: #192532; color: #dce7ed; padding: 20px; }
+.tray label { color: #dce7ed; }
+.tray .title { font-size: 21px; font-weight: bold; }
+.tray .target { color: #87dec1; font-weight: bold; }
+.tray .drop { border: 1px dashed #7092ae; border-radius: 9px; padding: 14px; }
+.tray .file { background: #223343; border-radius: 8px; padding: 8px 12px; }
+.tray .name { font-weight: bold; }
+.tray .secondary { color: #afc5d8; font-size: 0.95em; }
+.tray button { background: #30475e; color: #dce7ed; border: 0; border-radius: 6px; box-shadow: none; text-shadow: none; padding: 6px 12px; }
+.tray button:hover { background: #405e79; }
+.tray button:disabled { opacity: 0.5; }
+.tray button.deliver { background: #87dec1; font-weight: bold; padding: 8px 18px; }
+.tray button.deliver:hover { background: #a8eed9; }
+.tray button.deliver label { color: #122431; }

@@ -1,0 +1,37 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -n \"$VARANDA_READER_RUN\" ]; then exec \"$HOME/.cargo/bin/varanda\" snippets ingest codex; fi",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -n \"$VARANDA_READER_RUN\" ]; then exec \"$HOME/.cargo/bin/varanda\" snippets ingest codex; fi",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -n \"$VARANDA_READER_RUN\" ]; then exec \"$HOME/.cargo/bin/varanda\" snippets ingest codex; fi",
+            "timeout": 2
+          }
+        ]
+      }
+    ]
+  }
+}

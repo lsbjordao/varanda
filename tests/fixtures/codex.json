@@ -1,0 +1,5 @@
+[
+  {"hook_event_name":"SessionStart","session_id":"A","source":"startup"},
+  {"hook_event_name":"UserPromptSubmit","session_id":"A","turn_id":"turn-1","prompt":"discard me"},
+  {"hook_event_name":"Stop","session_id":"A","turn_id":"turn-1","last_assistant_message":"~~~rust\nlet a = 1;\n~~~"}
+]

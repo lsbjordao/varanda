@@ -1,9 +1,13 @@
+mod attachments;
+mod chime;
+mod foreground;
+mod snippets;
 use std::env;
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-const SOCKET: &str = "varanda-v2";
+const SOCKET: &str = "varanda";
 const BAR: &str = include_str!("bar.conf");
 type Result<T> = std::result::Result<T, String>;
 
@@ -83,6 +87,10 @@ fn configure(exe: &Path) -> Result<()> {
         .write_all(BAR.as_bytes())
         .map_err(|e| e.to_string())?;
     if child.wait().map_err(|e| e.to_string())?.success() {
+        // A sound failure must never block the workspace picker.
+        if chime::enabled() {
+            let _ = chime::start();
+        }
         Ok(())
     } else {
         Err("Could not load the toolbar. Check your tmux version.".into())
@@ -294,6 +302,7 @@ fn restore(n: &str) -> Result<()> {
             v[1],
             v[4],
         )?;
+        attachments::restore_count(&p, v[0]);
         if i == 0 {
             first = p.clone()
         } else {
@@ -339,9 +348,8 @@ fn rename_workspace(old: &str, running: bool) -> Result<Option<String>> {
     Ok(Some(new))
 }
 fn pane_id(p: &str) -> bool {
-    p.strip_prefix('%').map_or(false, |v| {
-        !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit())
-    })
+    p.strip_prefix('%')
+        .is_some_and(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()))
 }
 fn swap_terminal(n: &str, p: &str) -> Result<()> {
     let rows = cmd(&["list-panes", "-t", p, "-F", "#{pane_id} #{@label}"])?;
@@ -433,7 +441,7 @@ fn try_dialog_lock(workspace: &str) -> Result<Option<fs::File>> {
     }
 }
 
-fn menu(p: &str, mode: &str) -> Result<()> {
+fn menu(p: &str, mode: &str, client: Option<&str>) -> Result<()> {
     if !pane_id(p) {
         return Err("Invalid terminal".into());
     }
@@ -452,16 +460,35 @@ fn menu(p: &str, mode: &str) -> Result<()> {
         "swap" => return swap_terminal(&n, p),
         _ => {}
     }
-    let Some(action) = dialog(&[
+    // Reader is optional. A missing client must not disable workspace controls.
+    let origin = client.map(|id| snippets::Target::capture(p, id));
+    // Offer only what this pane's opted-in run can show, as the toolbar does.
+    let reader = cmd(&["display-message", "-p", "-t", p, "#{@varanda_reader}"]).unwrap_or_default();
+    // F9 in bar.conf opens the first entry: name it here so it is found.
+    let readers: &[&str] = match reader.as_str() {
+        "Reader" => &["Reader (F9)", "Snippets"],
+        "Snippets" => &["Snippets (F9)"],
+        _ => &[],
+    };
+    let mut items = vec![
         "--list",
         "--title=Varanda · Terminals",
-        "--height=485",
+        "--height=550",
         "--width=410",
         "--column=Action",
         "--ok-label=Choose",
         "--cancel-label=Back",
         "New terminal on the right",
         "New terminal below",
+    ];
+    let sound = if chime::enabled() {
+        "Mute agent questions"
+    } else {
+        "Sound for agent questions…"
+    };
+    items.extend(["Attach (F8)", sound]);
+    items.extend(readers);
+    items.extend([
         "Swap positions…",
         "Maximize or restore",
         "Arrange side by side",
@@ -470,11 +497,29 @@ fn menu(p: &str, mode: &str) -> Result<()> {
         "Rename workspace",
         "Close terminal",
         "End workspace",
-    ])?
-    else {
+    ]);
+    let Some(action) = dialog(&items)? else {
         return Ok(());
     };
     match action.as_str() {
+        "Sound for agent questions…" => {
+            if confirm("Play a short chime for questions and approval requests in all Varanda workspaces? Varanda checks the visible bottom lines of local Codex and Claude panes in memory. No text is saved.")? {
+                chime::set(true)?;
+                chime::play()?;
+            }
+            return Ok(());
+        }
+        "Mute agent questions" => return chime::set(false),
+        "Attach (F8)" => {
+            drop(_dialog_guard);
+            return attachments::run(&["open".into(), p.into()]);
+        }
+        a if readers.contains(&a) => {
+            drop(_dialog_guard);
+            return origin
+                .ok_or("Reload the toolbar to use Reader.")??
+                .open(a.starts_with("Reader"));
+        }
         "New terminal on the right" | "New terminal below" => {
             let Some(d) = folder()? else { return Ok(()) };
             let Some(l) = ask("Terminal name", "Shell")? else {
@@ -612,7 +657,14 @@ fn chooser(exe: &Path) -> Result<bool> {
             s.as_str(),
         ]);
     }
-    args.extend(["✎ Rename workspace", "", "", "− Remove saved workspace", "", ""]);
+    args.extend([
+        "✎ Rename workspace",
+        "",
+        "",
+        "− Remove saved workspace",
+        "",
+        "",
+    ]);
     let Some(choice) = dialog(&args)? else {
         return Ok(false);
     };
@@ -694,12 +746,29 @@ fn chooser(exe: &Path) -> Result<bool> {
 }
 fn run() -> Result<()> {
     let a: Vec<_> = env::args().collect();
+    if a.get(1).map(String::as_str) == Some("chime") {
+        if let Err(e) = chime::run(&a[2..]) {
+            eprintln!("Varanda: {e}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    if a.get(1).map(String::as_str) == Some("attachments") {
+        return attachments::run(&a[2..]);
+    }
+    if matches!(a.get(1).map(String::as_str), Some("reader" | "snippets")) {
+        if let Err(error) = snippets::run(&a[1..]) {
+            eprintln!("Varanda: {error}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     if a.len() == 2 && matches!(a[1].as_str(), "--version" | "-V") {
         println!("varanda {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
     if a.len() == 2 && matches!(a[1].as_str(), "--help" | "-h") {
-        println!("Varanda {}\n\nUsage: varanda [OPTION]\n       varanda clear    Delete Bash command history in this Varanda terminal\n\n  (no option)   Open the workspace picker\n  --init        Prepare local settings and print their directory\n  --reload      Reload the toolbar on the running Varanda server\n  -V, --version Show the version\n  -h, --help    Show this help",env!("CARGO_PKG_VERSION"));
+        println!("Varanda {}\n\nUsage: varanda [OPTION]\n       varanda reader|snippets launch codex|claude [args…]\n       varanda reader status|blocks|clear|off\n       varanda chime on|off|test|status    Agent question sound\n       varanda attachments clean    Delete orphaned captures\n       varanda clear    Delete Bash command history in this Varanda terminal\n\n  (no option)   Open the workspace picker\n  --init        Prepare local settings and print their directory\n  --reload      Reload the toolbar on the running Varanda server\n  -V, --version Show the version\n  -h, --help    Show this help",env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
     if a.get(1).map(String::as_str) == Some("clear") {
@@ -708,7 +777,10 @@ fn run() -> Result<()> {
     }
     init()?;
     if a.len() == 3 && matches!(a[1].as_str(), "menu" | "rename" | "swap" | "autosave") {
-        return menu(&a[2], &a[1]);
+        return menu(&a[2], &a[1], None);
+    }
+    if a.len() == 4 && a[1] == "menu" {
+        return menu(&a[2], &a[1], Some(&a[3]));
     }
     if a.len() == 2 && a[1] == "--reload" {
         return configure(&env::current_exe().map_err(err)?);
@@ -774,6 +846,9 @@ mod tests {
         }
         assert!(b.contains("MouseDown1StatusRight run-shell"));
         assert!(b.contains("F12 run-shell"));
+        assert!(b.contains("range=user|reader"));
+        assert!(b.contains("range=user|snippets"));
+        assert!(b.contains("menu #{pane_id} #{client_pid}"));
         assert!(b.contains("range=user|rename"));
         assert!(b.contains("range=user|swap"));
         assert!(b.contains("MouseDrag1Border resize-pane -M"));

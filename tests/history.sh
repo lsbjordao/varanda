@@ -12,7 +12,7 @@ printf 'echo previous\n' > "$HISTFILE"
 printf 'echo other\n' > "$root/history/two.history"
 cat > "$tmp/bin/tmux" <<'MOCK'
 #!/bin/bash
-[[ "$1 $2 $3 $4 $5 $6" == '-L varanda-v2 display-message -p -t %4' ]] || exit 1
+[[ "$1 $2 $3 $4 $5 $6" == '-L varanda display-message -p -t %4' ]] || exit 1
 printf 'one %s Server\n' "$TEST_PID"
 MOCK
 chmod +x "$tmp/bin/tmux"
