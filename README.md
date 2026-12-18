@@ -43,6 +43,8 @@ Names accept up to 32 ASCII letters, digits, underscores and hyphens. A leading 
 | Workspaces | Detaches the view. Commands continue on the running tmux server. |
 | Quit in the picker | Closes the launcher. Detached sessions keep running. |
 | Menu + → Close terminal | Stops that pane, including its running process. Closing the last pane saves and ends the workspace. |
+| Menu + → Rename workspace | Renames the running workspace and its saved layout. Histories are kept. |
+| Rename workspace (picker) | Renames a running or saved workspace from the workspace list. |
 | Menu + → End workspace | Saves the layout and ends all its terminals for every attached client. |
 | Open a saved workspace | Starts fresh shells with the saved names, directories, layout and histories. Previous commands are never replayed. |
 | Remove saved workspace | Removes a stopped workspace’s layout file. Its folders and history files remain. |

@@ -317,6 +317,27 @@ fn rename_terminal(n: &str, p: &str) -> Result<()> {
     }
     Ok(())
 }
+// Renames a workspace: the saved layout file and, when running, the tmux session.
+// History files are keyed by terminal ID, so they are unaffected.
+fn rename_workspace(old: &str, running: bool) -> Result<Option<String>> {
+    let Some(new) = ask("New workspace name", old)? else {
+        return Ok(None);
+    };
+    if new == old {
+        return Ok(None);
+    }
+    if file(&new).exists() || live()?.contains(&new) {
+        return Err("This workspace already exists.".into());
+    }
+    if running {
+        cmd(&["rename-session", "-t", &format!("={old}"), &new])?;
+        save(&new)?;
+        let _ = fs::remove_file(file(old));
+    } else {
+        fs::rename(file(old), file(&new)).map_err(err)?;
+    }
+    Ok(Some(new))
+}
 fn pane_id(p: &str) -> bool {
     p.strip_prefix('%').map_or(false, |v| {
         !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit())
@@ -434,7 +455,7 @@ fn menu(p: &str, mode: &str) -> Result<()> {
     let Some(action) = dialog(&[
         "--list",
         "--title=Varanda · Terminals",
-        "--height=455",
+        "--height=485",
         "--width=410",
         "--column=Action",
         "--ok-label=Choose",
@@ -446,6 +467,7 @@ fn menu(p: &str, mode: &str) -> Result<()> {
         "Arrange side by side",
         "Stack vertically",
         "Arrange in a grid",
+        "Rename workspace",
         "Close terminal",
         "End workspace",
     ])?
@@ -474,6 +496,10 @@ fn menu(p: &str, mode: &str) -> Result<()> {
             )?;
         }
         "Swap positions…" => return swap_terminal(&n, p),
+        "Rename workspace" => {
+            rename_workspace(&n, true)?;
+            return Ok(());
+        }
         "Maximize or restore" => {
             cmd(&["resize-pane", "-Z", "-t", p])?;
         }
@@ -586,11 +612,25 @@ fn chooser(exe: &Path) -> Result<bool> {
             s.as_str(),
         ]);
     }
-    args.extend(["− Remove saved workspace", "", ""]);
+    args.extend(["✎ Rename workspace", "", "", "− Remove saved workspace", "", ""]);
     let Some(choice) = dialog(&args)? else {
         return Ok(false);
     };
     if choice.is_empty() {
+        return Ok(true);
+    }
+    if choice == "✎ Rename workspace" {
+        let mut sel = vec!["--list", "--title=Rename", "--column=Workspace"];
+        sel.extend(all.iter().map(String::as_str));
+        if sel.len() == 3 {
+            return Err("There is no workspace to rename.".into());
+        }
+        sel.splice(2..2, ["--ok-label=Rename", "--cancel-label=Cancel"]);
+        if let Some(old) = dialog(&sel)? {
+            if all.contains(&old) {
+                rename_workspace(&old, running.contains(&old))?;
+            }
+        }
         return Ok(true);
     }
     if choice == "− Remove saved workspace" {
