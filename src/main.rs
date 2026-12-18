@@ -309,27 +309,109 @@ fn restore(n: &str) -> Result<()> {
     }
     Ok(())
 }
-fn menu(p: &str) -> Result<()> {
+fn rename_terminal(n: &str, p: &str) -> Result<()> {
+    let old = cmd(&["display-message", "-p", "-t", p, "#{@label}"])?;
+    if let Some(label) = ask("Nome do terminal", &old)? {
+        cmd(&["set-option", "-p", "-t", p, "@label", &label])?;
+        save(n)?;
+    }
+    Ok(())
+}
+fn pane_id(p: &str) -> bool {
+    p.strip_prefix('%').map_or(false, |v| {
+        !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit())
+    })
+}
+fn swap_terminal(n: &str, p: &str) -> Result<()> {
+    let rows = cmd(&["list-panes", "-t", p, "-F", "#{pane_id} #{@label}"])?;
+    let panes: Vec<_> = rows
+        .lines()
+        .filter_map(|r| r.split_once(' '))
+        .filter(|(id, l)| pane_id(id) && valid(l))
+        .collect();
+    let (_, label) = panes
+        .iter()
+        .find(|(id, _)| *id == p)
+        .ok_or("Terminal indisponível")?;
+    if panes.len() < 2 {
+        cmd(&[
+            "display-message",
+            "-t",
+            p,
+            "Abra outro terminal para trocar de posição.",
+        ])?;
+        return Ok(());
+    }
+    let title = format!("--text=Trocar {label} de posição com qual terminal?");
+    let mut args = vec![
+        "--list",
+        "--title=Varanda · Trocar de posição",
+        &title,
+        "--width=390",
+        "--height=285",
+        "--column=ID",
+        "--column=Terminal",
+        "--print-column=1",
+        "--ok-label=Trocar",
+        "--cancel-label=Cancelar",
+    ];
+    for &(id, name) in &panes {
+        if id != p {
+            args.extend([id, name]);
+        }
+    }
+    let Some(target) = dialog(&args)? else {
+        return Ok(());
+    };
+    if target == p || !panes.iter().any(|(id, _)| *id == target) {
+        return Err("Seleção inválida".into());
+    }
+    let current = cmd(&["list-panes", "-t", p, "-F", "#{pane_id} #{@label}"])?;
+    if current != rows {
+        return Err("Os terminais mudaram. Abra a seleção novamente.".into());
+    }
+    cmd(&[
+        "swap-pane",
+        "-s",
+        p,
+        "-t",
+        &target,
+        ";",
+        "select-pane",
+        "-t",
+        p,
+    ])?;
+    save(n)
+}
+fn menu(p: &str, mode: &str) -> Result<()> {
+    if !pane_id(p) {
+        return Err("Terminal inválido".into());
+    }
     let n = cmd(&["display-message", "-p", "-t", p, "#{session_name}"])?;
     if !valid(&n) {
         return Err("Workspace inválido".into());
     }
+    match mode {
+        "autosave" => return save(&n),
+        "rename" => return rename_terminal(&n, p),
+        "swap" => return swap_terminal(&n, p),
+        _ => {}
+    }
     let Some(action) = dialog(&[
         "--list",
         "--title=Varanda · Terminais",
-        "--height=535",
+        "--height=455",
         "--width=410",
         "--column=Ação",
         "--ok-label=Escolher",
         "--cancel-label=Voltar",
         "Novo terminal à direita",
         "Novo terminal abaixo",
-        "Renomear terminal",
+        "Trocar de posição…",
         "Maximizar ou restaurar",
         "Organizar lado a lado",
         "Organizar um acima do outro",
         "Organizar em grade automática",
-        "Salvar agora",
         "Fechar terminal",
         "Encerrar workspace",
     ])?
@@ -357,14 +439,8 @@ fn menu(p: &str) -> Result<()> {
                 &d,
             )?;
         }
-        "Renomear terminal" => {
-            if let Some(l) = ask(
-                "Nome do terminal",
-                &cmd(&["display-message", "-p", "-t", p, "#{@label}"])?,
-            )? {
-                cmd(&["set-option", "-p", "-t", p, "@label", &l])?;
-            }
-        }
+        "Renomear terminal" => return rename_terminal(&n, p),
+        "Trocar de posição…" => return swap_terminal(&n, p),
         "Maximizar ou restaurar" => {
             cmd(&["resize-pane", "-Z", "-t", p])?;
         }
@@ -391,14 +467,9 @@ fn menu(p: &str) -> Result<()> {
  save(&n)?;cmd(&["kill-session","-t",&format!("={n}")])?;}
             return Ok(());
         }
-        "Salvar agora" => {}
         _ => return Ok(()),
     }
-    save(&n)?;
-    if action == "Salvar agora" {
-        cmd(&["display-message", "-t", p, "Workspace salvo"])?;
-    }
-    Ok(())
+    save(&n)
 }
 fn names() -> Result<Vec<String>> {
     let mut v = vec![];
@@ -550,8 +621,11 @@ fn chooser() -> Result<bool> {
 fn run() -> Result<()> {
     init()?;
     let a: Vec<_> = env::args().collect();
-    if a.len() == 3 && a[1] == "menu" {
-        return menu(&a[2]);
+    if a.len() == 3 && matches!(a[1].as_str(), "menu" | "rename" | "swap" | "autosave") {
+        return menu(&a[2], &a[1]);
+    }
+    if a.len() == 2 && a[1] == "--reload" {
+        return configure();
     }
     if a.len() == 2 && a[1] == "--init" {
         println!("{}", base().display());
@@ -597,9 +671,29 @@ mod tests {
         }
     }
     #[test]
+    fn pane_targets() {
+        assert!(pane_id("%0") && pane_id("%123"));
+        for bad in ["%", "0", "%1;", "%1 %2", "-t"] {
+            assert!(!pane_id(bad));
+        }
+    }
+    #[test]
     fn menu_binding() {
         let b = bar().unwrap();
         assert!(b.contains("MouseDown1StatusRight run-shell"));
-        assert!(b.contains("F12 run-shell"))
+        assert!(b.contains("F12 run-shell"));
+        assert!(b.contains("range=user|rename"));
+        assert!(b.contains("range=user|swap"));
+        assert!(b.contains("MouseDrag1Border resize-pane -M"));
+        for area in [
+            "Border",
+            "Pane",
+            "Status",
+            "StatusLeft",
+            "StatusRight",
+            "StatusDefault",
+        ] {
+            assert!(b.contains(&format!("MouseDragEnd1{area} run-shell")));
+        }
     }
 }
