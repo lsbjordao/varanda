@@ -25,7 +25,7 @@ varanda --version
 varanda
 ```
 
-If Cargo is missing, install [Rust and Cargo](https://rustup.rs/) first. If your shell cannot find Varanda, check that Cargo’s bin directory (usually `~/.cargo/bin`) is on your PATH. Start Varanda outside tmux and Zellij.
+If Cargo is missing, install [Rust and Cargo](https://rustup.rs/) first. If your shell cannot find Varanda, check that Cargo’s bin directory (usually `~/.cargo/bin`) is on your PATH. Start Varanda directly from your terminal emulator, outside any existing terminal multiplexer.
 
 ## Your first workspace
 
