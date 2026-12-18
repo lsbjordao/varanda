@@ -143,8 +143,6 @@ fn cmd(a: &[&str]) -> Result<String> {
 fn ask(title: &str, def: &str) -> Result<Option<String>> {
     let s = dialog(&[
         "--entry",
-        "--cancel-label=Cancel",
-        "--ok-label=OK",
         "--title=Varanda",
         "--text",
         title,
@@ -166,8 +164,6 @@ fn folder() -> Result<Option<String>> {
     };
     dialog(&[
         "--file-selection",
-        "--cancel-label=Cancel",
-        "--ok-label=Choose",
         "--directory",
         "--title=Choose a starting folder",
         &format!("--filename={start}"),
