@@ -1,4 +1,4 @@
-# Executado exclusivamente nos shells interativos do Varanda.
+# Loaded only by interactive Varanda shells.
 _varanda_history=$HISTFILE
 if [[ -r "$HOME/.bashrc" ]]; then source "$HOME/.bashrc"; fi
 HISTFILE=$_varanda_history

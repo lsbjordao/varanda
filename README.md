@@ -1,34 +1,102 @@
-# Varanda 0.2 — Workspaces e terminais
+# Varanda
 
-Aplicação experimental para Bash no Linux gráfico. Requer Rust 1.65 ou posterior, tmux (recomendado 3.3+) e Zenity. Sem dependências de crates.
+**Terminal workspaces for Linux, with mouse controls for tmux.**
 
-    sudo apt install tmux zenity
-    cargo test
-    bash verificar.sh
-    cargo install --path . --force
-    varanda --init
-    varanda
+Keep your server on the left, tests on the right and a shell below. Name the terminals, drag the dividers and switch projects without stopping your commands.
 
-## Uso
+![Example workspace showing the Server and Tests panes above a full-width Shell](docs/workspace.svg)
 
-Abra fora do tmux/Zellij em um terminal com suporte ao mouse. No seletor, escolha Novo workspace, nome curto, pasta inicial e nome do primeiro terminal. Use letras sem acentos, números, hífen ou _ (até 32 caracteres). Evite # e quebras de linha nos caminhos. Instale em caminho sem espaços.
+**v0.1.0** · [Install](#install) · [First workspace](#your-first-workspace) · [Session behavior](#what-stays-open) · [Release notes](CHANGELOG.md)
 
-Clique no painel desejado. Na barra superior, use ✎ ao lado do nome ativo para renomear ou ⇄ Trocar para escolher outro terminal e trocar as posições. Arraste as divisórias para redimensionar. O ponteiro de redimensionamento depende do suporte do tmux e do emulador. Abra Menu + ou pressione F12 para criar e organizar terminais. Depois de atualizar o binário, execute `varanda --reload` numa sessão ativa para recarregar a barra. Cada terminal identifica o programa em primeiro plano segundo o tmux. O seletor mostra o último registro, sem argumentos do processo.
+Varanda runs inside your terminal emulator. A small Rust launcher opens Zenity dialogs for choosing workspaces and folders. tmux manages the panes and running processes. You can use the toolbar for everyday actions without memorizing tmux key bindings.
 
-- Workspaces desconecta o cliente e volta ao seletor. Os processos continuam. Sair fecha o seletor.
-- Fechar terminal encerra aquele painel, inclusive o processo dentro dele. Fechar o último salva e encerra a sessão.
-- Encerrar workspace salva a disposição e encerra todos os seus processos, inclusive para outros clientes. Reabrir um workspace salvo cria novos shells. Nenhum comando anterior é reexecutado automaticamente.
-- Excluir configuração remove somente a definição de um workspace encerrado. Os históricos locais permanecem e uma nova criação usará outros IDs.
-- Selecione um workspace ativo para voltar aos terminais em execução.
+> **Running** reconnects you to the same processes. **Saved** opens fresh Bash shells in the last saved layout. Reopening a workspace never replays old commands.
 
-## Dados locais
+## Install
 
-~/.config/varanda/ contém workspaces/*.workspace (layout tmux, identificador por painel, nome, foco, último programa e pasta em formato tabulado), history/*.history (comandos do Bash, um arquivo por ID) e terminal.bash (gerado a cada início). Diretórios 700 e arquivos criados com 600. Histórico em texto simples, sujeito a HISTCONTROL/HISTIGNORE e demais preferências do Bash. Não digite credenciais no comando. Dentro de um aplicativo interativo, a seta para cima pertence ao aplicativo. Evite publicar ou sincronizar esta pasta.
+Use a Linux desktop with Bash, a UTF-8 terminal with mouse support, tmux 3.4 or later, Zenity and a current stable Rust toolchain with Cargo. On Ubuntu or Pop!_OS, install the system dependencies and build from the repository.
 
-O Varanda salva a configuração ao renomear, trocar posições, soltar uma divisória, concluir ações do menu e retornar ao seletor. Depois de mudar de pasta pelo shell, clique em Workspaces para registrar a pasta antes de reiniciar. O encerramento abrupto pode perder mudanças recentes. O histórico é atualizado a cada prompt. Cada terminal inicia com ~/.bashrc. O workspace usa uma única janela tmux. Crie divisões pelo menu do Varanda para que recebam nome e histórico. Recursos do tmux usados diretamente não são gerenciados.
+```bash
+sudo apt install git build-essential tmux zenity
+git clone https://github.com/lsbjordao/varanda.git
+cd varanda
+cargo install --locked --path . --force
+varanda --version
+varanda
+```
 
-O servidor varanda-v2 é separado do padrão e do varanda-v1. Não migra sessões antigas. Para diagnóstico: tmux -L varanda-v2 list-sessions. Para retomar manualmente: tmux -L varanda-v2 attach-session -t ICC. Se uma pasta deixou de existir, restaure-a antes de reabrir. Uma restauração interrompida pode deixar uma sessão parcial. Faça cópia das configurações antes de qualquer recuperação manual.
+If Cargo is missing, install [Rust and Cargo](https://rustup.rs/) first. If your shell cannot find Varanda, check that Cargo’s bin directory (usually `~/.cargo/bin`) is on your PATH. Start Varanda outside tmux and Zellij.
 
-## Validação manual
+## Your first workspace
 
-O script verificar.sh usa um servidor temporário. Depois, valide os cliques com um workspace descartável, dois terminais em diretórios diferentes e comandos echo distintos. Arraste uma divisória, desconecte, retome e verifique os painéis. Encerre pelo menu e reabra. Confira as pastas com pwd e os históricos com a seta para cima. Não use trabalhos reais no primeiro teste.
+1. Choose **+ New workspace**, name it `Web`, select your project folder and name the first terminal `Server`.
+2. Choose **Menu + → New terminal on the right**. Pick a folder and name it `Tests`. Start a command in either pane.
+3. Click a pane to focus it. Use **✎** next to the active name to rename it, or **⇄ Swap** to exchange positions with another terminal. Drag a divider to resize.
+4. Click **Workspaces** to leave the session running. Select `Web` again to reconnect.
+
+Names accept up to 32 ASCII letters, digits, underscores and hyphens. A leading hyphen is reserved. Project directories may contain spaces. Avoid `#` and control characters in project paths.
+
+## What stays open?
+
+| Action | What happens |
+| --- | --- |
+| Workspaces | Detaches the view. Commands continue on the running tmux server. |
+| Quit in the picker | Closes the launcher. Detached sessions keep running. |
+| Menu + → Close terminal | Stops that pane, including its running process. Closing the last pane saves and ends the workspace. |
+| Menu + → End workspace | Saves the layout and ends all its terminals for every attached client. |
+| Open a saved workspace | Starts fresh shells with the saved names, directories, layout and histories. Previous commands are never replayed. |
+| Remove saved workspace | Removes a stopped workspace’s layout file. Its folders and history files remain. |
+
+A reboot ends the live processes. Saved layouts survive. The last recorded foreground program is a label for reference. Use **Workspaces** after changing directories to save the latest paths before shutting down.
+
+## Everyday controls
+
+| To do this | Use |
+| --- | --- |
+| Open terminal actions | **Menu +** or **F12** |
+| Rename the active terminal | **✎** next to its name |
+| Exchange two terminals | **⇄ Swap**, then select the other terminal |
+| Resize a pane | Drag its divider |
+| Reorganize existing terminals | **Arrange side by side**, **Stack vertically** or **Arrange in a grid** |
+| Focus on a single terminal | **Maximize or restore** |
+
+Varanda saves after layout changes, renames, swaps, divider releases and returns to the picker. An abrupt exit may lose recent changes. Mouse pointer feedback depends on tmux and your terminal.
+
+## Local data and privacy
+
+Varanda uses a separate tmux server named `varanda-v2` and one tmux window per workspace. The socket name is retained for compatibility. Create panes through Varanda so each gets an ID and a history file.
+
+| Local path | Contents |
+| --- | --- |
+| `~/.config/varanda/workspaces/` | Layouts, terminal names, IDs, focus, last programs and paths |
+| `~/.config/varanda/history/` | Plaintext Bash history per terminal |
+| `~/.config/varanda/terminal.bash` | Generated Bash startup script that loads your `~/.bashrc` |
+
+Use the up arrow at a Bash prompt to recall commands. Inside an interactive program, the program handles the arrow keys. Bash history settings still apply. Keep secrets out of command lines and keep this folder private. Varanda creates directories with mode 700 and files with mode 600.
+
+## Update and troubleshoot
+
+From your checkout, update the current branch and reinstall.
+
+```bash
+git pull --ff-only
+cargo install --locked --path . --force
+varanda --reload
+```
+
+Use `--reload` only while a Varanda server is running. It refreshes the toolbar. An already open launcher keeps its original code until you quit the picker and run `varanda` again. This is especially important when updating from a build that reported an installation path error.
+
+- **Missing folder** — Restore the saved path before reopening the workspace. An interrupted restore can leave a partial session.
+- **Launcher closed unexpectedly** — Run `tmux -L varanda-v2 list-sessions`. To reconnect directly to the example workspace, use `tmux -L varanda-v2 attach-session -t Web`.
+- **Settings location** — Run `varanda --init` to initialize and print the directory. Use `varanda --help` for CLI options.
+
+## Test
+
+```bash
+cargo test --locked
+cargo build --locked
+bash tests/upgrade.sh
+bash verify.sh
+```
+
+The upgrade regression uses temporary command doubles. The second script creates a separate tmux test server. For a desktop smoke test, create a disposable workspace, split it, rename and swap panes, then drag the divider. Detach and reconnect. End the workspace and reopen it to check paths, layout and separate histories.

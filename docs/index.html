@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Varanda · Terminal workspaces for Linux</title>
+<meta name="description" content="Arrange Bash terminals with your mouse, switch projects and reconnect to running tmux sessions.">
+<style>
+*{box-sizing:border-box}body{margin:auto;width:min(1120px,90%);background:#f6f5ed;color:#173431;font:17px/1.5 system-ui,sans-serif}
+nav,footer,.row,.bar{display:flex;align-items:center;justify-content:space-between;gap:12px}
+nav,footer{padding:24px 0;font-size:15px}nav{border-bottom:1px solid #ced5ca}strong{font-size:22px;letter-spacing:-1px}
+a{color:inherit;text-underline-offset:4px}nav a{text-decoration:none}main{display:grid;grid-template-columns:4fr 5fr;gap:5%;align-items:center;padding:11vh 0}
+h1{font-size:clamp(46px,5.8vw,80px);letter-spacing:-.065em;line-height:1;margin:20px 0}p{color:#425b58;max-width:45ch}
+small,.mono{font:14px monospace}small{color:#23685c}.cta{display:inline-block;padding:12px 22px;background:#16584e;color:white;border-radius:8px;margin-top:12px;text-decoration:none}
+.demo{background:#102425;color:#eef7e8;padding:12px;border-radius:14px;box-shadow:0 20px 40px #18342f20;font:14px/1.7 monospace;min-width:0}
+.bar{padding:4px 4px 12px;color:#a8ebcc}button{background:#a8ebcc;color:#102425;font:inherit;border:none;padding:4px 12px;border-radius:5px;cursor:pointer}button:hover{background:white}
+#panes{display:grid;grid-template-columns:1fr 1fr;gap:8px}article{border:1px solid #507e76;border-radius:6px;padding:14px;min-height:210px;overflow-wrap:anywhere;min-width:0}
+article b{display:block;color:#a8ebcc;margin-bottom:24px}article:last-child{grid-column:span 2;min-height:120px}i{color:#e7bd7e;font-style:normal}figure{margin:0;min-width:0}figcaption{margin-top:16px;font-size:13px;color:#425b58}
+section{border-top:1px solid #ced5ca;padding:36px 0}h2{letter-spacing:-1px;margin:0}pre{padding:20px;background:#e6ece2;border-radius:8px;overflow:auto;font:14px/1.8 monospace}
+@media(max-width:850px){main{display:block;padding:50px 0}figure{margin-top:42px}.demo{font-size:12px}article{padding:9px;min-height:170px}footer{flex-wrap:wrap}}
+</style>
+<nav><strong>◫ Varanda</strong><a href="https://github.com/lsbjordao/varanda">GitHub ↗</a></nav>
+<main>
+<div><small>LINUX &nbsp; / &nbsp; v0.1.0</small>
+<h1>Leave your terminals running.</h1>
+<p>Give each project a workspace. Arrange Bash terminals with your mouse and return to the same running shells when you switch back.</p>
+<a class="cta" href="#install">Install Varanda ↓</a></div>
+<figure>
+<div class="demo">
+<div class="bar">Workspaces · Web <button type="button" onclick="swap()">⇄ Swap</button></div>
+<div id="panes" aria-live="polite">
+<article><b>Server · python</b><i>$</i> python -m http.server<br>Serving on port 8000</article>
+<article><b>Tests · bash</b><i>$</i> cargo test<br>running 5 tests<br><br>5 passed · 0 failed</article>
+<article><b>Shell · bash</b><i>~/web $</i> ▉</article>
+</div></div>
+<figcaption>Interactive preview · Try Swap to exchange the two upper panes.</figcaption>
+</figure></main>
+<section id="install"><h2>Get started on Linux</h2>
+<p>Use a graphical desktop with Bash, tmux 3.4 or later, Zenity and a current <a href="https://rustup.rs/">Rust toolchain</a>. On Ubuntu or Pop!_OS, run these commands in your terminal.</p>
+<pre>sudo apt install git build-essential tmux zenity
+git clone https://github.com/lsbjordao/varanda.git
+cd varanda
+cargo install --locked --path . --force
+varanda</pre>
+<p>Choose <b>+ New workspace</b> and a starting folder. Use <b>Menu +</b> to split your terminal. Click <b>Workspaces</b> to detach.</p>
+<p>Running sessions live in tmux. After a reboot, Varanda restores the saved layout with fresh shells and their individual histories.</p></section>
+<footer>Varanda v0.1.0 · Built with Rust and tmux<a href="https://github.com/lsbjordao/varanda#readme">Read the guide ↗</a></footer>
+<script>
+function swap(){
+ const panes=document.getElementById('panes');
+ panes.prepend(panes.children[1]);
+}
+</script>
+</html>
