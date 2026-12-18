@@ -1,5 +1,11 @@
 # History belongs to the interactive Bash process. A child cannot clear it.
 function varanda {
+    if [[ ( ${1-} == reader || ${1-} == snippets ) && ${2-} == launch ]]; then
+        local launch_status=0
+        command varanda "$@" || launch_status=$?
+        command varanda reader finish
+        return "$launch_status"
+    fi
     if [[ ${1-} != clear ]]; then
         command varanda "$@"
         return
@@ -14,7 +20,7 @@ function varanda {
     fi
     local pane_id pane_pid label expected answer
     local record
-    record=$(command tmux -L varanda-v2 display-message -p -t "$TMUX_PANE" '#{@uid} #{pane_pid} #{@label}') || return 1
+    record=$(command tmux -L varanda display-message -p -t "$TMUX_PANE" '#{@uid} #{pane_pid} #{@label}') || return 1
     IFS=' ' read -r pane_id pane_pid label <<< "$record"
     expected="$HOME/.config/varanda/history/$pane_id.history"
     if [[ ! $pane_id =~ ^[a-zA-Z0-9_-]+$ || $pane_pid != "$BASHPID" ||

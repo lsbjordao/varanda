@@ -1,0 +1,5 @@
+[
+  {"hook_event_name":"SessionStart","session_id":"B","source":"resume"},
+  {"hook_event_name":"UserPromptSubmit","session_id":"B","prompt":"discard me"},
+  {"hook_event_name":"Stop","session_id":"B","stop_hook_active":false,"last_assistant_message":"~~~python\nprint('B')\n~~~"}
+]
