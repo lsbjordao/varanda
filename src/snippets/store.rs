@@ -10,6 +10,7 @@ use std::{
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
+const MAX_STATE: usize = 13 << 20;
 const PRIVATE: &str = "Private XDG_RUNTIME_DIR required (0700).";
 const UNSAFE: &str = "Unsafe or damaged Reader state. Clear it and restart.";
 pub const OFF: &str = "Integration off. Use varanda reader launch codex or claude, or /copy.";
@@ -93,15 +94,20 @@ impl Store {
             || !owner(&m)
             || m.nlink() != 1
             || m.mode() & 0o777 != 0o600
-            || m.len() > 13 << 20
+            || m.len() > MAX_STATE as u64
         {
             return Err(UNSAFE);
         }
         let mut bytes = vec![];
-        f.take(13 << 20)
+        f.take(MAX_STATE as u64)
             .read_to_end(&mut bytes)
             .map_err(|_| UNSAFE)?;
-        serde_json::from_slice(&bytes).map_err(|_| UNSAFE)
+        let mut state: State = serde_json::from_slice(&bytes).map_err(|_| UNSAFE)?;
+        // A pre-history launch can still have one answer when upgraded.
+        if state.current.number == 0 && state.received > 0 {
+            state.current.number = 1;
+        }
+        Ok(state)
     }
     pub fn get(&self, p: &Pane) -> Check<State> {
         let mut state = Self::read(&self.path(p))?;
@@ -110,24 +116,46 @@ impl Store {
             return Err(ENDED);
         }
         if state.expired(now()) {
-            state.epoch += 1;
-            state.notice("Response expired. Ask again.");
-            self.save(p, &state)?;
+            state.reset("Response expired. Ask again.");
+            self.save(p, &mut state)?;
         }
         Ok(state)
     }
     pub fn remove(&self, p: &Pane) -> Check<()> {
         fs::remove_file(self.path(p)).map_err(|_| UNSAFE)
     }
-    pub fn save(&self, p: &Pane, state: &State) -> Check<()> {
+    pub fn save(&self, p: &Pane, state: &mut State) -> Check<()> {
         self.write(&self.path(p), state)
     }
-    fn write(&self, file: &Path, state: &State) -> Check<()> {
+    fn encode(state: &mut State, limit: usize) -> Check<Vec<u8>> {
+        // Bound the serialized file, including JSON escapes. Keep whole turns
+        // and their original numbers so the viewer can indicate omissions.
+        let mut bytes = serde_json::to_vec(state).map_err(|_| UNSAFE)?;
+        if bytes.len() > limit {
+            let mut size = bytes.len();
+            let mut skip = 0;
+            for turn in &state.previous {
+                size -= serde_json::to_vec(turn).map_err(|_| UNSAFE)?.len();
+                skip += 1;
+                if size <= limit {
+                    break;
+                }
+            }
+            state.previous.drain(..skip);
+            bytes = serde_json::to_vec(state).map_err(|_| UNSAFE)?;
+            if bytes.len() > limit {
+                return Err(UNSAFE);
+            }
+        }
+        Ok(bytes)
+    }
+    fn write(&self, file: &Path, state: &mut State) -> Check<()> {
         if let Ok(m) = file.symlink_metadata() {
             if !m.is_file() || !owner(&m) || m.nlink() != 1 || m.mode() & 0o777 != 0o600 {
                 return Err(UNSAFE);
             }
         }
+        let bytes = Self::encode(state, MAX_STATE)?;
         let tmp = file.with_extension(format!("tmp-{}", crate::uid()));
         let mut f = OpenOptions::new()
             .create_new(true)
@@ -135,7 +163,6 @@ impl Store {
             .mode(0o600)
             .open(&tmp)
             .map_err(|_| UNSAFE)?;
-        let bytes = serde_json::to_vec(state).map_err(|_| UNSAFE)?;
         if f.write_all(&bytes)
             .and_then(|_| fs::rename(&tmp, file))
             .is_err()
@@ -153,9 +180,8 @@ impl Store {
                 let mut state = Self::read(&path)?;
                 if state.full {
                     state.full = false;
-                    state.epoch += 1;
-                    state.notice("Snippets only. Waiting for the next response.");
-                    self.write(&path, &state)?;
+                    state.reset("Snippets only. Waiting for the next response.");
+                    self.write(&path, &mut state)?;
                 }
             }
         }
@@ -187,13 +213,49 @@ impl Store {
             } else if stale {
                 if let Ok(mut s) = Self::read(&path) {
                     if s.expired(now()) {
-                        s.epoch += 1;
-                        s.notice("Response expired. Ask again.");
-                        self.write(&path, &s)?;
+                        s.reset("Response expired. Ask again.");
+                        self.write(&path, &mut s)?;
                     }
                 }
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::snippets::{binding::Process, state::Provider};
+    use serde_json::json;
+
+    #[test]
+    fn trim_only_whole_turns_by_encoded_size() {
+        let mut state = State::new(
+            Provider::Claude,
+            true,
+            "run".into(),
+            Process::current().unwrap(),
+        );
+        state.event(
+            &json!({"session_id":"s","hook_event_name":"SessionStart","source":"startup"}),
+            1,
+        );
+        for n in 1..=3 {
+            state.event(&json!({"session_id":"s","hook_event_name":"UserPromptSubmit","prompt":format!("prompt {n}")}), 2);
+            state.event(
+                &json!({"session_id":"s","hook_event_name":"Stop","last_assistant_message":"\
+".repeat(128)}),
+                3,
+            );
+        }
+        let limit = serde_json::to_vec(&state).unwrap().len() - 1;
+        let bytes = Store::encode(&mut state, limit).unwrap();
+        assert!(bytes.len() <= limit);
+        let saved: State = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(saved.previous.len(), 1);
+        assert_eq!(saved.previous[0].number, 2);
+        assert_eq!(saved.current.number, 3);
+        assert_eq!(saved.current.prompt.as_deref(), Some("prompt 3"));
     }
 }

@@ -203,16 +203,103 @@ def popup(agent, w=80, mode="reader", **extra):
         ui.close()
 
 
+def conversation(stack):
+    # Fenced text in a question must never turn into a copyable answer.
+    first = "[Guia](https://example.org/um)\n~~~bash\necho um\n~~~"
+    last = "[Guia](https://example.org/tres)\n~~~bash\necho tres\n~~~"
+    for i, (provider, mode) in enumerate(
+        [("codex", "reader"), ("claude", "reader"), ("codex", "snippets")], 4
+    ):
+        agent = Agent(stack, i, provider, mode)
+        for prompt, reply in [
+            ("Primeira pergunta\n~~~\npergunta oculta\n~~~", first),
+            ("Segunda pergunta", "Resposta sem código"),
+            ("Terceira pergunta", last),
+        ]:
+            agent.prompt["prompt"] = prompt
+            agent.post(reply)
+        if mode == "reader":
+            with popup(agent) as u:
+                screen = plain(u.frame)
+                assert (
+                    screen.index("Primeira pergunta")
+                    < screen.index("Segunda pergunta")
+                    < screen.index("Terceira pergunta")
+                ), screen
+                assert "Resposta sem código" in screen and "3/3" in screen
+                u.key(b"m", "Copied")
+                assert clip.read_text() == last
+                assert "2/3" in u.key(b"\033[A")
+                assert "3/3" in u.key(b"\033[B")
+                assert "2/3" in u.key(b"[")
+                assert "1/3" in u.click("‹")
+                u.key(b"m", "Copied")
+                assert clip.read_text() == first
+                u.click("Copy URL", -1, "Copied")
+                assert clip.read_text() == "https://example.org/tres"
+                assert "1/3" in u.key(b"\033[H")
+                assert "2/3" in u.key(b"]")
+                assert "3/3" in u.key(b"\033[F")
+                assert "2/3" in u.key(b"\033[5~")
+                assert "3/3" in u.key(b"\033[6~")
+                raw = u.click("Raw")
+                assert "[Guia](https://example.org/um)" in raw and "~~~bash" in raw
+        else:
+            stored = agent.path().read_text()
+            assert all(s not in stored for s in ("pergunta", "Guia", "Resposta"))
+        with popup(agent, mode="snippets") as u:
+            listed = plain(u.frame)
+            assert (
+                listed.index("── Turn 1 ─")
+                < listed.index("echo um")
+                < listed.index("── Turn 2 ─")
+                < listed.index("No code blocks")
+                < listed.index("── Turn 3 ─")
+                < listed.index("echo tres")
+            ), listed
+            assert "pergunta" not in listed
+            assert listed.count("╭─ 1") == 2
+            if args.snapshots and i == 4:
+                with Path(args.snapshots).open("a") as f:
+                    f.write(f"\n## Snippets across turns\n\n~~~~text\n{listed}\n~~~~\n")
+            u.click(" Copy", 0, "Copied")
+            assert clip.read_bytes() == b"echo um\n"
+            u.click(" Copy", -1, "Copied")
+            assert clip.read_bytes() == b"echo tres\n"
+            u.key(b"\033[H")
+            u.key(b"c", "Copied")
+            assert clip.read_bytes() == b"echo um\n"
+        # A pending turn keeps earlier messages, including after compaction.
+        if provider == "codex":
+            agent.prompt["turn_id"] = agent.final["turn_id"] = "four"
+        agent.send(dict(agent.prompt, prompt="Aguardando"))
+        agent.send(dict(agent.start, source="compact"))
+        with popup(agent, w=40, mode=mode) as u:
+            assert "Response pending" in plain(u.frame, 40)
+            assert "echo tres" in u.key(b"[")
+            agent.send(dict(agent.final, last_assistant_message="~~~\nquatro\n~~~"))
+            assert "New response available" in u.key(b"c")
+            assert clip.read_bytes() == b"echo tres\n"
+            assert "quatro" in u.key(b"r")
+            agent.send(dict(agent.start, source="clear"))
+            u.key(b"c", "session changed")
+            assert "tres" not in agent.path().read_text()
+        agent.stop()
+        assert "Agent ended" in agent.status()
+
+
 def check(stack):
     a = Agent(stack, 1)
     b = Agent(stack, 2, "codex", "snippets")
     c = Agent(stack, 3, "claude")
+    a.prompt["prompt"] = "O que mudou e como você validou?"
     a.post(MD)
     long = "\t$ echo $(touch NEVER) #{foo} " + 300 * "x" + "  \n\n"
     b.post("secret prose\n~~~\nA\n~~~\n~~~~bash\n" + long + "~~~~\n~~~\nC\n~~~")
     c.post("~~~\nClaude\n~~~")
     assert "secret prose" not in b.path().read_text()
-    assert "discard me" not in a.path().read_text()
+    assert "discard me" not in b.path().read_text()
+    assert "O que mudou" in a.path().read_text()
     assert stat.S_IMODE(a.path().stat().st_mode) == 0o600
     assert stat.S_IMODE(a.path().parent.stat().st_mode) == 0o700
     assert "Reader" in a.status() and "Snippets" in b.status()
@@ -257,6 +344,7 @@ def check(stack):
                         ]
                     )
                 )
+    conversation(stack)
     # The menu offers only what the pane's opted-in run can show.
     # A Reader choice from an unmarked or Snippets pane opens nothing.
     for pane, expected in [(b.env["TMUX_PANE"], ["Snippets (F9)"]), ("%9", [])]:
@@ -369,6 +457,7 @@ def check(stack):
         path.write_text(json.dumps(state))
         u.key(b"m", "Expired")
         assert clip.read_text() == BASH
+        assert "O que mudou" not in path.read_text() and "Corre" not in path.read_text()
     a.post(MD)
     path = a.path()
     path.unlink()
@@ -399,7 +488,7 @@ def check(stack):
     with popup(a) as u:
         sp.run([binary, "reader", "blocks"], env=env, check=True)
         u.key(b"m", "session changed")
-    assert "Corre" not in a.path().read_text()
+    assert "Corre" not in a.path().read_text() and "discard me" not in a.path().read_text()
     a.post(MD)
     assert "Corre" not in a.path().read_text()
     with popup(a) as u:

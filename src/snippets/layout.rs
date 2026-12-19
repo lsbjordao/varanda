@@ -4,6 +4,7 @@ use super::{
         Style::{self, *},
     },
     highlight::highlight,
+    state::{Content, Turn},
 };
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
@@ -59,6 +60,7 @@ pub enum Action {
     All,
     Close,
     Refresh,
+    Turn(usize),
 }
 #[derive(Default, Clone)]
 pub struct Row {
@@ -74,17 +76,70 @@ pub struct Layout {
     // Raw and very tall snippets use offsets, never a heap allocation per line.
     ranges: Vec<(u32, u32)>,
     tall: Option<usize>,
+    heading: Option<Line>,
+    prompt: Vec<(u32, u32)>,
+    agent: bool,
 }
 impl Layout {
     pub fn len(&self) -> usize {
-        self.ranges.len() + self.rows.len()
+        self.intro() + self.ranges.len() + self.rows.len()
+    }
+    fn intro(&self) -> usize {
+        usize::from(self.heading.is_some()) + self.prompt.len() + usize::from(self.agent)
+    }
+    pub fn turn(
+        doc: &Document,
+        turn: &Turn,
+        tab: usize,
+        block: usize,
+        w: usize,
+        all: bool,
+    ) -> Self {
+        let mut layout = if let Content::Message(msg) = &turn.content {
+            let mut l = Self::default();
+            l.paragraph("", &one(msg, Dim), w);
+            l
+        } else {
+            Self::build(doc, tab, block, w, all)
+        };
+        if turn.number > 0 {
+            let mut title = format!("── Turn {} ", turn.number);
+            if tab != 1 {
+                if let Some(prompt) = &turn.prompt {
+                    title.push_str("· You ");
+                    layout.prompt = Self::ranges(prompt, w);
+                }
+                layout.agent = true;
+            }
+            layout.heading = Some(vec![
+                Span(title.clone(), Sub),
+                Span("─".repeat(w.saturating_sub(width(&title))), Dim),
+            ]);
+            let intro = layout.intro();
+            for row in layout.headers.iter_mut().chain(&mut layout.links) {
+                *row += intro;
+            }
+        }
+        layout
+    }
+    pub fn first_block(&self, start: usize, count: usize) -> Option<usize> {
+        let intro = self.intro();
+        self.rows
+            .get(start.saturating_sub(intro)..)?
+            .iter()
+            .take(count.saturating_sub(intro.saturating_sub(start)))
+            .find_map(|r| r.code)
     }
     fn index(&mut self, text: &str, w: usize) {
+        self.ranges = Self::ranges(text, w);
+    }
+    fn ranges(text: &str, w: usize) -> Vec<(u32, u32)> {
+        let mut ranges = Vec::new();
         let mut start = 0;
         let mut x = 0;
         for (i, g) in text.grapheme_indices(true) {
             if matches!(g, "\n" | "\r\n") {
-                self.ranges.push((start as u32, i as u32));
+                ranges.push((start as u32, i as u32));
                 start = i + g.len();
                 x = 0;
                 continue;
@@ -97,26 +152,29 @@ impl Layout {
                 width(g)
             };
             if x > 0 && x + n > w {
-                self.ranges.push((start as u32, i as u32));
+                ranges.push((start as u32, i as u32));
                 start = i;
                 x = 0;
             }
             x += n;
         }
         if start < text.len() {
-            self.ranges.push((start as u32, text.len() as u32));
+            ranges.push((start as u32, text.len() as u32));
         }
+        ranges
     }
     pub fn visible<'a>(
         &'a self,
         doc: &Document,
+        turn: &Turn,
         start: usize,
         count: usize,
         w: usize,
     ) -> std::borrow::Cow<'a, [Row]> {
-        if self.ranges.is_empty() {
+        let intro = self.intro();
+        if start >= intro && self.ranges.is_empty() {
             return std::borrow::Cow::Borrowed(
-                &self.rows[start..(start + count).min(self.rows.len())],
+                &self.rows[start - intro..(start + count).min(self.len()) - intro],
             );
         }
         let mut rows = Vec::new();
@@ -126,7 +184,27 @@ impl Layout {
             doc.source.as_deref().unwrap_or("")
         };
         for y in start..(start + count).min(self.len()) {
-            if self.tall.is_some() && (y == 0 || y + 1 == self.len()) {
+            if y < intro {
+                let line = if y == 0 {
+                    self.heading.clone().unwrap()
+                } else if let Some(&(a, b)) = self.prompt.get(y - 1) {
+                    let s = &turn.prompt.as_deref().unwrap()[a as usize..b as usize];
+                    wrap(&one(s, Plain), w).remove(0)
+                } else {
+                    one("Assistant", Head)
+                };
+                rows.push(Row {
+                    line,
+                    ..Row::default()
+                });
+                continue;
+            }
+            let y = y - intro;
+            if self.ranges.is_empty() {
+                rows.push(self.rows[y].clone());
+                continue;
+            }
+            if self.tall.is_some() && (y == 0 || y + 1 == self.len() - intro) {
                 rows.push(self.rows[usize::from(y != 0)].clone());
                 continue;
             }

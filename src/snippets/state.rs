@@ -24,11 +24,28 @@ impl Provider {
         }
     }
 }
-#[derive(Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub enum Content {
     Message(String),
     Markdown(String),
     Blocks(Vec<Block>),
+}
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Turn {
+    #[serde(default)]
+    pub number: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
+    pub content: Content,
+}
+impl Default for Turn {
+    fn default() -> Self {
+        Self {
+            number: 0,
+            prompt: None,
+            content: Content::Message("Waiting for SessionStart. Check hooks or use /copy.".into()),
+        }
+    }
 }
 #[derive(Debug, Serialize, Deserialize)]
 pub struct State {
@@ -42,7 +59,11 @@ pub struct State {
     pending: bool,
     pub revision: u64,
     pub received: u64,
-    pub content: Content,
+    #[serde(default)]
+    pub previous: Vec<Turn>,
+    // Keep the latest content readable across upgrades.
+    #[serde(flatten)]
+    pub current: Turn,
 }
 fn id(v: &Value) -> Option<&str> {
     v.as_str().filter(|s| {
@@ -70,14 +91,22 @@ impl State {
             pending: false,
             revision: 0,
             received: 0,
-            content: Content::Message("Waiting for SessionStart. Check hooks or use /copy.".into()),
+            previous: vec![],
+            current: Turn::default(),
         }
+    }
+    pub fn reset(&mut self, message: &str) {
+        self.previous.clear();
+        self.current = Turn::default();
+        self.received = 0;
+        self.turn.clear();
+        self.epoch += 1;
+        self.notice(message);
     }
     pub fn notice(&mut self, message: &str) {
         self.pending = false;
         self.revision += 1;
-        self.received = 0;
-        self.content = Content::Message(message.into());
+        self.current.content = Content::Message(message.into());
     }
     pub fn expired(&self, now: u64) -> bool {
         self.received != 0 && (now < self.received || now - self.received >= TTL)
@@ -101,7 +130,8 @@ impl State {
             return;
         }
         let Some(session) = id(&event["session_id"]) else {
-            self.notice("Uncertain source. Try /copy.");
+            self.session.clear();
+            self.reset("Uncertain source. Try /copy.");
             return;
         };
         let turn = id(&event["turn_id"]);
@@ -110,30 +140,37 @@ impl State {
                 let source = event["source"].as_str();
                 if !matches!(source, Some("startup" | "resume" | "clear" | "compact")) {
                     self.session.clear();
-                    self.notice("Unknown session. Restart the integration.");
+                    self.reset("Unknown session. Restart the integration.");
                     return;
                 }
                 if !self.session.is_empty() && source == Some("startup") {
                     if session != self.session {
                         self.session.clear();
-                        self.notice("Ambiguous session. Relaunch the integration.");
+                        self.reset("Ambiguous session. Relaunch the integration.");
+                    }
+                    return;
+                }
+                if self.session == session && matches!(source, Some("compact" | "resume")) {
+                    // Invalidate open viewers on resume without losing this
+                    // run's history or interrupting a compacted turn.
+                    if source == Some("resume") {
+                        self.epoch += 1;
+                        self.revision += 1;
                     }
                     return;
                 }
                 self.session = session.into();
-                self.turn.clear();
-                self.epoch += 1;
-                self.notice("No response yet.");
+                self.reset("No response yet.");
             }
             Some("UserPromptSubmit" | "Stop" | "SessionEnd") if self.session != session => {
                 if event["hook_event_name"] == "UserPromptSubmit" {
                     self.session.clear();
-                    self.notice("Session changed. Restart the integration.");
+                    self.reset("Session changed. Restart the integration.");
                 }
             }
             Some("SessionEnd") => {
                 self.session.clear();
-                self.notice("Session ended.");
+                self.reset("Session ended.");
             }
             Some("UserPromptSubmit") => {
                 if self.provider == Provider::Codex && turn.is_none() {
@@ -143,6 +180,19 @@ impl State {
                 if turn == Some(self.turn.as_str()) {
                     return;
                 }
+                let number = self.current.number + 1;
+                if self.current.number > 0 {
+                    if self.pending {
+                        self.current.content =
+                            Content::Message("No final response received.".into());
+                    }
+                    self.previous.push(std::mem::take(&mut self.current));
+                }
+                self.current.number = number;
+                if self.full {
+                    self.current.prompt = event["prompt"].as_str().map(str::to_owned);
+                }
+                self.received = now;
                 self.turn = turn.unwrap_or_default().into();
                 self.notice("Response pending…");
                 self.pending = true;
@@ -169,7 +219,7 @@ impl State {
                 self.pending = false;
                 self.revision += 1;
                 self.received = now;
-                self.content = if self.full {
+                self.current.content = if self.full {
                     Content::Markdown(text.into())
                 } else {
                     match blocks(text) {
@@ -210,7 +260,7 @@ mod tests {
         s.event(&e, 3);
         let stored = serde_json::to_string(&s).unwrap();
         assert!(!stored.contains("private") && !stored.contains("never store"));
-        assert!(matches!(&s.content,Content::Blocks(b) if b[0].body=="x\n"));
+        assert!(matches!(&s.current.content,Content::Blocks(b) if b[0].body=="x\n"));
         s.event(&e, 4);
         assert_eq!(s.received, 3);
         prompt(&mut s, "2");
@@ -223,12 +273,39 @@ mod tests {
         e["agent_id"] = Value::Null;
         e["last_assistant_message"] = Value::Null;
         s.event(&e, 7);
-        assert!(!s.pending && s.received == 0);
+        assert!(!s.pending && matches!(s.current.content, Content::Message(_)));
         prompt(&mut s, "3");
         e["turn_id"] = json!("3");
         e["last_assistant_message"] = json!("plain");
         s.event(&e, 8);
-        assert_eq!(s.content, Content::Blocks(vec![]));
+        assert_eq!(s.current.content, Content::Blocks(vec![]));
+    }
+    #[test]
+    fn pending_duplicate_and_interrupted_turns_are_session_scoped() {
+        let mut s = state(Provider::Codex, true);
+        prompt(&mut s, "1");
+        let reply = json!({"session_id":"a","hook_event_name":"Stop","turn_id":"1","last_assistant_message":"First"});
+        s.event(&reply, 3);
+        prompt(&mut s, "2");
+        prompt(&mut s, "2");
+        s.event(&reply, 4);
+        assert_eq!(s.previous.len(), 1);
+        assert_eq!(s.previous[0].content, Content::Markdown("First".into()));
+        assert!(s.pending);
+        prompt(&mut s, "3");
+        assert_eq!(s.current.number, 3);
+        assert!(matches!(&s.previous[1].content, Content::Message(m) if m.contains("No final")));
+        s.event(
+            &json!({"session_id":"a","hook_event_name":"SessionStart","source":"resume"}),
+            5,
+        );
+        assert_eq!(s.previous.len(), 2);
+        s.event(
+            &json!({"session_id":"b","hook_event_name":"SessionStart","source":"resume"}),
+            6,
+        );
+        assert!(s.previous.is_empty() && s.current.prompt.is_none());
+        assert_eq!(s.current.number, 0);
     }
     #[test]
     fn full_and_expiry() {
@@ -239,12 +316,12 @@ mod tests {
             &json!({"session_id":"a","hook_event_name":"Stop","last_assistant_message":md}),
             5,
         );
-        assert_eq!(s.content, Content::Markdown(md.into()));
+        assert_eq!(s.current.content, Content::Markdown(md.into()));
         assert!(s.expired(1805) && !s.expired(1804) && s.expired(3));
         s.event(
             &json!({"session_id":"b","hook_event_name":"SessionStart","source":"resume"}),
             7,
         );
-        assert!(matches!(s.content, Content::Message(_)));
+        assert!(matches!(s.current.content, Content::Message(_)));
     }
 }
