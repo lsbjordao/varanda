@@ -1,6 +1,6 @@
 # Varanda Attachments
 
-Use **📎 Attach**, **Menu + → Attach**, or **F8** in the pane you want to edit. The toolbar hides the button below 70 columns. The **Ctrl+Shift+A** binding needs extended key reporting. Varanda leaves the terminal's keyboard protocol unchanged so Ctrl+A still works in Bash.
+Focus the pane containing your draft. Click **📎 Attach** next to **Menu +**, or press **Ctrl+B**, release both keys and press lowercase **a**. **📎 Attach** and the **F12** menu entry appear only while Codex or Claude runs in the active pane. The menu lists the shortcut next to **Attach**, and the shortcut also opens Attach in other panes, such as Bash. Below 70 columns, it shows just **Attach**. F8 stays available to the application, and Ctrl+Shift+A may be handled by your terminal emulator.
 
 The window uses GTK 3.24 on Linux. Install the build dependencies listed in the [README](../README.md#install), rebuild and use `varanda --reload` for an existing Varanda server. No agent wrapper, hook, API key, SDK or clipboard utility is required for Attach. The server must have access to the desktop display.
 
@@ -55,7 +55,7 @@ Tested on Pop!_OS 24.04 LTS with tmux 3.4 and GTK 3.24.41. The experiments used 
 | Claude Code 2.1.353 | The same batches produced individual image markers. JPEG, WebP and quoted paths also worked. The GTK tray added two clipboard captures and ten originals to the draft. Text paths stayed visible. |
 | GNU Bash 5.2.21 | Adjacent raw paths ran together. The confirmed, escaped list inserted distinct arguments with the draft intact. Disabled input and a closed target stopped delivery. |
 | CPython 3.12.3 | Explicit manual mode inserted two paths as text at the interactive prompt. No code executed. |
-| X11 via Xvfb | Toolbar click, F8, Ctrl+V twice, close, reopen, GTK delivery, unchanged clipboard bytes and empty temporary buffer list passed. |
+| X11 via Xvfb | Toolbar click, Ctrl+B then a, Ctrl+V twice, close, reopen, GTK delivery, unchanged clipboard bytes and empty temporary buffer list passed. |
 | Wayland via headless Cage | Two Ctrl+V captures and byte-identical clipboard after closing passed. Physical desktop integration and drag-and-drop across different file managers still need manual checks. |
 
 No artificial interval was needed between separate tmux commands in the tested batches. Large files and different CLI versions may behave differently. The [Codex paste handler](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/tui/src/bottom_pane/chat_composer/paste_input.rs), [composer](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/tui/src/bottom_pane/chat_composer.rs) and [path parser](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/tui/src/clipboard_paste.rs) informed the individual quoting strategy. [Claude Code's image workflow](https://code.claude.com/docs/en/common-workflows#work-with-images) describes its own supported inputs.

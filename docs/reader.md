@@ -23,7 +23,7 @@ Access expires 30 minutes after ingestion. The visible popup checks for revocati
 1. Use a current build of Varanda. In an already running Varanda installation, `varanda --reload` updates the toolbar. In an older Bash pane, load the new helper with `source ~/.config/varanda/clear.bash`. Neither step enables collection. Use a new agent session when convenient.
 2. Install `wl-copy` (wl-clipboard) on Wayland or `xclip` on X11 for Copy. On Wayland without `wl-copy`, Copy falls back to `xclip` through XWayland. Reading works without them. The integration uses Linux procfs, GNU `timeout` and the same tmux installation as the launcher.
 3. Review the example for the selected provider below. Adjust the executable path if installed elsewhere. **Merge** the three event arrays into your existing hooks, keeping every existing entry. Add only missing handlers. An existing `snippets ingest` handler serves both modes. Keep these hooks synchronous.
-4. Start the selected CLI through the launch command in the table. Reader starts with the next successfully delivered response. Opening Reader cannot upgrade a blocks-only run.
+4. Start the selected CLI through the launch command in the table, or at an idle Varanda prompt choose **Menu + → Start Codex with Reader** or **Start Claude with Reader**. The menu types the same command into the active pane. Reader starts with the next successfully delivered response. Opening Reader cannot upgrade a blocks-only run.
 
 ### Codex CLI
 
@@ -35,7 +35,7 @@ Merge the [Claude JSON example](reader/claude.json) into `~/.claude/settings.jso
 
 ## Read and copy
 
-At 80 client columns or more, the right side of the toolbar shows the active mode alongside **Menu +**. **Menu +** and **F12** list the same entries for the active pane: **Reader** and **Snippets** in a Reader run, only **Snippets** in a blocks-only run, and neither when the pane has no opted-in agent. Select **Reader** for Rendered or **Snippets** to go straight to code. **F9** opens the same view as the toolbar entry for the active pane: Rendered in a Reader run, Snippets in a blocks-only run. **Menu +** marks that entry with **(F9)**. In other panes F9 reaches the program as usual. The title shows the agent, pane label, UTC receipt time and block position when available.
+**Menu +** and **F12** list the same entries for the active pane: **Reader** and **Snippets** in a Reader run, only **Snippets** in a blocks-only run, and neither when the pane has no opted-in agent. Select **Reader** for Rendered or **Snippets** to go straight to code. **F9** opens the first entry for the active pane: Rendered in a Reader run, Snippets in a blocks-only run. **Menu +** marks that entry with **(F9)**. In other panes F9 reaches the program as usual. The title shows the agent, pane label, UTC receipt time and block position when available.
 
 | Control | Action |
 | --- | --- |
@@ -56,7 +56,7 @@ Resize a popup smaller than 30 × 10 cells. Snippets uses a compact selector in 
 
 ## Diagnose and reverse
 
-Run `varanda reader status` in a Varanda shell, or `varanda reader status %3` from a second terminal for a specific live pane. Find pane numbers with `tmux -L varanda list-panes -a -F '#{pane_id} #{@label}'`. Status omits content, paths and session IDs. If it reports waiting, check all three hooks, the CLI environment, startup trust and the chosen launch command. An interrupted turn can remain pending until the next prompt. When unavailable, manually use [Codex /copy](https://learn.chatgpt.com/docs/developer-commands) or [Claude /copy](https://code.claude.com/docs/en/commands).
+Run `varanda reader status` in a Varanda shell, or `varanda reader status %3` from a second terminal for a specific live pane. Find pane numbers with `tmux -L varanda list-panes -a -F '#{pane_id} #{@label}'`. Status omits content, paths and session IDs. If it reports waiting, run `varanda extra-deps` to see which hook events are missing, then check all three hooks, the CLI environment, startup trust and the chosen launch command. An interrupted turn can remain pending until the next prompt. When unavailable, manually use [Codex /copy](https://learn.chatgpt.com/docs/developer-commands) or [Claude /copy](https://code.claude.com/docs/en/commands).
 
 These operations affect **all opted-in runs in this runtime directory** and leave agents running.
 

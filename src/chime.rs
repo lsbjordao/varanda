@@ -12,6 +12,7 @@ use std::{
     hash::{Hash, Hasher},
     io::Write,
     process::{Command, Stdio},
+    sync::mpsc,
     thread,
     time::Duration,
 };
@@ -136,11 +137,39 @@ pub fn run(args: &[String]) -> Result<()> {
     }
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum Signal {
-    Dialog,
+    Dialog(u64),
     Question(u64),
+    #[default]
     Idle,
+}
+
+fn fingerprint<'a>(lines: impl Iterator<Item = &'a str>) -> u64 {
+    let mut hash = DefaultHasher::new();
+    for word in lines.flat_map(str::split_whitespace) {
+        word.hash(&mut hash);
+    }
+    hash.finish()
+}
+
+// Include the request and command details, but exclude the option cursor,
+// editable notes and key hints. All three can change while the same dialog is open.
+fn dialog_key(lines: &[&str]) -> u64 {
+    let choices = lines.iter().rposition(|line| {
+        let line = line.trim_start_matches(['›', '❯', '→']).trim_start();
+        line.starts_with("1. ") || line.starts_with("1) ")
+    });
+    let end = choices.unwrap_or_else(|| lines.len().saturating_sub(1));
+    let body = &lines[..end];
+    let question = body.iter().rposition(|s| s.ends_with(['?', '？']));
+    let start = match question {
+        // Claude shows the operation above a generic confirmation question.
+        Some(i) if body[i].starts_with("Do you want to proceed") => i.saturating_sub(2),
+        Some(i) => i,
+        None => body.len().saturating_sub(3),
+    };
+    fingerprint(body[start..].iter().copied())
 }
 
 fn signal(app: App, screen: &str) -> Signal {
@@ -191,7 +220,7 @@ fn signal(app: App, screen: &str) -> Signal {
         _ => false,
     };
     if dialog {
-        return Signal::Dialog;
+        return Signal::Dialog(dialog_key(&lines));
     }
     // Only look above the input line. A draft ending in '?' is never a question
     // from the assistant. Require a visible assistant marker before the last line.
@@ -218,11 +247,7 @@ fn signal(app: App, screen: &str) -> Signal {
         }
         answer.push(line);
         if line.starts_with(bullets) {
-            let mut hash = DefaultHasher::new();
-            for word in answer.iter().rev().flat_map(|s| s.split_whitespace()) {
-                word.hash(&mut hash);
-            }
-            return Signal::Question(hash.finish());
+            return Signal::Question(fingerprint(answer.into_iter().rev()));
         }
     }
     Signal::Idle
@@ -231,23 +256,14 @@ fn signal(app: App, screen: &str) -> Signal {
 #[derive(Default)]
 struct Seen {
     agent: Option<Process>,
-    dialog: bool,
-    last: Option<u64>,
+    visible: Signal,
 }
 impl Seen {
     fn update(&mut self, agent: Process, signal: Signal) -> bool {
-        if self.agent != Some(agent) {
-            *self = Self {
-                agent: Some(agent),
-                ..Self::default()
-            };
-        }
-        let was_dialog = std::mem::replace(&mut self.dialog, signal == Signal::Dialog);
-        match signal {
-            Signal::Dialog => !was_dialog,
-            Signal::Question(key) => self.last.replace(key) != Some(key),
-            Signal::Idle => false,
-        }
+        let changed = self.agent != Some(agent) || self.visible != signal;
+        self.agent = Some(agent);
+        self.visible = signal;
+        changed && signal != Signal::Idle
     }
 }
 
@@ -255,6 +271,17 @@ fn watch(server: u32) -> Result<()> {
     let Some(_guard) = crate::try_dialog_lock(&format!("agent.chime.{server}"))? else {
         return Ok(());
     };
+    // Continue observing the panes during playback. Each event gets a separate
+    // sound, including simultaneous requests in different workspaces.
+    let (alerts, events) = mpsc::channel::<()>();
+    thread::spawn(move || {
+        for () in events {
+            if !enabled() {
+                break;
+            }
+            let _ = play();
+        }
+    });
     let mut seen = HashMap::<String, Seen>::new();
     let mut first = true;
     let mut failures = 0;
@@ -263,7 +290,7 @@ fn watch(server: u32) -> Result<()> {
             "list-panes",
             "-a",
             "-F",
-            "#{pid} #{pane_id} #{pane_pid} #{pane_height} #{cursor_y} #{pane_in_mode} #{@uid}",
+            "#{pid} #{pane_id} #{pane_pid} #{pane_height} #{cursor_y} #{cursor_flag} #{pane_in_mode} #{@uid}",
         ]) else {
             failures += 1;
             if failures >= 3 {
@@ -274,10 +301,11 @@ fn watch(server: u32) -> Result<()> {
         };
         failures = 0;
         let mut next = HashMap::new();
-        let mut ring = false;
+        let mut has_agents = false;
         for row in rows.lines() {
             let fields: Vec<_> = row.split_whitespace().collect();
-            let [pid, pane, root, height, cursor, mode, uid] = fields.as_slice() else {
+            let [pid, pane, root, height, cursor, cursor_flag, mode, uid] = fields.as_slice()
+            else {
                 continue;
             };
             if pid.parse() != Ok(server) {
@@ -298,28 +326,34 @@ fn watch(server: u32) -> Result<()> {
             let Ok((agent, _, app @ (App::Codex | App::Claude))) = foreground(root) else {
                 continue;
             };
+            has_agents = true;
             let Ok(height) = height.parse::<usize>() else {
                 continue;
             };
             let Ok(cursor) = cursor.parse::<usize>() else {
                 continue;
             };
-            // A fresh CLI can draw near the top of a tall pane.
-            let end = height.min(cursor + 6);
+            // A selection dialog can hide the cursor and park it at (0,0).
+            let end = if *cursor_flag == "0" {
+                height
+            } else {
+                height.min(cursor + 12)
+            };
             let start = end.saturating_sub(20).to_string();
             let end = end.saturating_sub(1).to_string();
             if let Ok(screen) = query(&["capture-pane", "-p", "-t", pane, "-S", &start, "-E", &end])
             {
-                ring |= state.update(agent, signal(app, &screen));
+                // Ignore blank frames during a redraw. The initial sample
+                // establishes a baseline without replaying existing requests.
+                if !screen.trim().is_empty() && state.update(agent, signal(app, &screen)) && !first
+                {
+                    let _ = alerts.send(());
+                }
             }
         }
         seen = next;
-        // Establish a baseline on startup. Coalesce simultaneous questions.
-        if !first && ring && enabled() {
-            let _ = play();
-        }
         first = false;
-        thread::sleep(Duration::from_secs(1));
+        thread::sleep(Duration::from_millis(if has_agents { 250 } else { 1000 }));
     }
     Ok(())
 }
@@ -370,13 +404,50 @@ mod tests {
             ("• Trabalhando...",false),
             ("Would you like to run the following command?\nPress enter to confirm or esc to cancel",true),
         ] {assert_eq!(seen.update(agent,signal(App::Codex,screen)),expected)}
-        assert_eq!(
+        assert!(matches!(
             signal(
                 App::Claude,
                 "Do you want to proceed?\n❯ 1. Yes\n  2. No\nEsc to cancel · Tab to amend"
             ),
-            Signal::Dialog
-        );
+            Signal::Dialog(_)
+        ));
+    }
+
+    #[test]
+    fn successive_dialogs_and_reopened_questions_ring_again() {
+        let agent = Process::current().unwrap();
+        for (app, hints, arrow) in [
+            (App::Codex, "Press enter to confirm or esc to cancel", "›"),
+            (App::Claude, "Enter to select · Esc to cancel", "❯"),
+        ] {
+            let mut seen = Seen::default();
+            let dialog = |command: &str, first: bool| {
+                let choices = if first {
+                    format!("{arrow} 1. Yes\n  2. No")
+                } else {
+                    format!("  1. Yes\n{arrow} 2. No")
+                };
+                signal(
+                    app,
+                    &format!("Do you want to proceed?\n{command}\n{choices}\n{hints}"),
+                )
+            };
+            assert!(seen.update(agent, dialog("one", true)));
+            assert!(!seen.update(agent, dialog("one", false)));
+            assert!(seen.update(agent, dialog("two", true)));
+            assert!(!seen.update(agent, Signal::Idle));
+            assert!(seen.update(agent, dialog("two", true)));
+            assert!(!seen.update(agent, dialog("two", true)));
+        }
+        let mut seen = Seen::default();
+        for file in ["one.txt", "two.txt"] {
+            let request = format!("Edit {file}\nDo you want to proceed?\n❯ 1. Yes\n2. No\nEsc to cancel · Tab to amend");
+            assert!(seen.update(agent, signal(App::Claude, &request)));
+        }
+        assert!(seen.update(agent, Signal::Question(7)));
+        assert!(!seen.update(agent, Signal::Question(7)));
+        assert!(!seen.update(agent, Signal::Idle));
+        assert!(seen.update(agent, Signal::Question(7)));
     }
 
     #[test]

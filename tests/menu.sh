@@ -76,6 +76,7 @@ case "$5" in
     split-window) echo "$6" >> "$HOME/splits"; echo %4 ;;
     set-option) exit 0 ;;
     list-panes) printf 'aa\tShell\t1\tbash\t/\n' ;;
+    list-windows) printf '1\t\t@1\n' ;;
     *) exit 2 ;;
 esac
 STUB

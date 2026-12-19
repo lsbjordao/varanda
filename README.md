@@ -8,7 +8,7 @@ Working with Codex CLI or Claude Code? You can [attach screenshots](#attachments
 
 ![Example workspace showing the Server and Tests panes above a full-width Shell](docs/workspace.svg)
 
-[Install](#install) · [First workspace](#your-first-workspace) · [Controls](#everyday-controls) · [Session behavior](#what-stays-open) · [Upgrade](#update-and-troubleshoot) · [Release notes](CHANGELOG.md)
+[Install](#install) · [Dependencies](#dependencies) · [First workspace](#your-first-workspace) · [Controls](#everyday-controls) · [Session behavior](#what-stays-open) · [Upgrade](#update-and-troubleshoot) · [Release notes](CHANGELOG.md)
 
 Varanda runs in your terminal emulator. The Rust launcher uses Zenity for workspace and folder dialogs and GTK 3 for the attachment tray. tmux manages the panes and running processes. No AI agent is required to use Varanda.
 
@@ -24,18 +24,89 @@ git clone https://github.com/lsbjordao/varanda.git
 cd varanda
 cargo install --locked --path . --force
 varanda --version
+varanda extra-deps
 varanda
 ```
 
 If Cargo is missing, install [Rust and Cargo](https://rustup.rs/) first. If your shell cannot find Varanda, check that Cargo’s bin directory (usually `~/.cargo/bin`) is on your PATH. Start Varanda directly from your terminal emulator, outside any existing terminal multiplexer.
 
-### Optional desktop tools
+## Dependencies
 
-| Feature | What you need |
+**Varanda never installs system packages.** `cargo install` compiles only the Rust crates listed in `Cargo.toml` into a single `varanda` binary. It does not run `apt`, `sudo` or any installer. Each feature is either built into that binary or starts an external program you install with your package manager. Run `varanda extra-deps` to see what is present and what is missing.
+
+### Built into Varanda
+
+These parts are Varanda’s own code. They need no extra program beyond the required ones below.
+
+| Feature | What Varanda does itself |
 | --- | --- |
-| Agent question chime | One working audio player from `paplay`, `pw-play` or `aplay`. The command `varanda chime test` plays a sample without changing your preference. |
-| Attachments | GTK reads clipboard images directly on Wayland and X11. No agent hooks are required. |
-| Reader and Snippets | [Agent hooks and a launch command](docs/reader.md). Install `wl-clipboard` on Wayland or `xclip` on X11 to copy text. |
+| Workspaces | Picker, saved layouts, autosave, toolbar and menus, terminal IDs and separate Bash histories |
+| Agent question chime | Detects new questions in Codex and Claude panes and synthesizes the two-note sound in code. No sound file is shipped. Only the playback goes to an external player. |
+| Attachments | The GTK tray window, file chooser, drag and drop, screenshot capture from the clipboard and the private cache. GTK reads clipboard images directly on Wayland and X11, so no clipboard tool is needed. |
+| Reader and Snippets | Markdown rendering, code block extraction, syntax highlighting, the popup interface, the launch commands and the hook handler (`varanda snippets ingest`). Copying text and opening links use external programs. |
+
+### External programs
+
+| Program | Package: apt · dnf · pacman (the command also knows zypper) | Used for | Needed by | If it is missing |
+| --- | --- | --- | --- | --- |
+| `tmux` 3.4 or later | `tmux` | Panes, sessions, toolbar and popups | **Required** | Varanda cannot run |
+| `zenity` | `zenity` | Workspace, folder, rename and confirmation dialogs | **Required** | Varanda cannot run |
+| `bash` | `bash` | The shell in every Varanda terminal | **Required** | Varanda cannot run |
+| GTK 3.24 | `libgtk-3-dev` and `pkg-config` · `gtk3-devel` · `gtk3`. The runtime library comes with these build packages. | Attachment tray | **Required** to build and run | The build fails, or the binary does not start |
+| `timeout` | `coreutils` | Time limits on tmux queries and on chime playback | Chime, Reader and Snippets | The chime stays silent and the popups cannot query panes. It is part of every standard Linux install. |
+| `paplay`, `pw-play` or `aplay` | `pulseaudio-utils` · `pulseaudio-utils` · `libpulse`<br>`pipewire-bin` · `pipewire-utils` · `pipewire`<br>`alsa-utils` (all three) | Playing the chime. Varanda tries them in this order and stops at the first one that works. One is enough. | Chime | The chime stays silent. `varanda chime test` reports the error. |
+| `wl-copy` | `wl-clipboard` | **Copy** in Reader and Snippets on Wayland | Reader and Snippets | Copy shows “Install wl-copy or xclip.” The agent’s own `/copy` still works. |
+| `xclip` | `xclip` | **Copy** on X11, and the fallback on Wayland through XWayland | Reader and Snippets | Same as above. One of `wl-copy` or `xclip` is enough. |
+| `xdg-open` | `xdg-utils` | Opening links from Reader in your browser | Reader | Links cannot be opened from the popup |
+| Codex CLI or Claude Code | Installed separately, not through Varanda | The agent that runs in the pane | Chime, Reader and Snippets | Not needed for workspaces or Attachments |
+| Agent hooks | You merge them by hand into `~/.claude/settings.json` or `~/.codex/hooks.json` | Delivering replies to Reader and Snippets | Reader and Snippets | Reader keeps waiting. See [Reader setup](docs/reader.md). |
+
+On Ubuntu or Pop!_OS, this installs every optional tool at once:
+
+```bash
+sudo apt install pulseaudio-utils wl-clipboard xclip xdg-utils
+```
+
+`paplay` also works on PipeWire desktops through PipeWire’s PulseAudio server, so `pulseaudio-utils` is a safe single choice for the chime.
+
+### Check with `varanda extra-deps`
+
+`varanda extra-deps` lists every program from the table above, grouped by feature, with the path where each was found. It only reads your system. It never installs packages, never asks for `sudo` and never plays a sound.
+
+| Status | Meaning |
+| --- | --- |
+| `ok` | Found. For hooks, the `varanda snippets ingest` handlers are present. Whether you trusted them in the agent is not checked. |
+| `MISSING` | A required program is missing, or tmux is older than 3.4. The command exits with status 1. |
+| `missing` | An optional program is absent. Only the feature next to it is affected. |
+| `warn` | A whole optional feature is unavailable, for example no audio player at all, or no display session |
+| `skip` | The `claude` or `codex` CLI is not on your PATH, so its hooks are not checked |
+
+The command also:
+
+- Reports the display session (Wayland, X11 or none) and checks only the clipboard tools that session can use: `wl-copy` on Wayland, `xclip` on X11 and both under XWayland.
+- Shows whether the chime is on or off. Run `varanda chime test` to hear it through your audio output.
+- Checks Reader hooks only for agent CLIs on your PATH. It looks for `varanda snippets ingest` in the `SessionStart`, `UserPromptSubmit` and `Stop` events of `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR`). For Codex it looks in `~/.codex/hooks.json` (or `$CODEX_HOME`). It names any event that is still missing. When Codex has no `hooks.json`, it accepts an uncommented handler in `config.toml` but cannot check the events one by one.
+- Ends with one install command for the missing packages when it detects `apt`, `dnf`, `pacman` or `zypper`. Review the command and run it yourself.
+
+Missing optional tools never stop Varanda. Only the feature that needs them shows an error. The exit status is 0 unless a required program is missing.
+
+```text
+Agent question chime (optional, currently on)
+  ok       timeout        bounds tmux queries and playback (coreutils) (/usr/bin/timeout)
+  ok       paplay         audio player, tried in this order (/usr/bin/paplay)
+  missing  pw-play        audio player, tried in this order
+  missing  aplay          audio player, tried in this order
+
+Reader and Snippets (optional)
+  missing  wl-copy        copy text on Wayland (wl-clipboard)
+  warn     copy           no clipboard tool: Copy fails; the agent's /copy still works
+  ok       xdg-open       open links in the browser (xdg-utils) (/usr/bin/xdg-open)
+  ok       claude hooks   ~/.claude/settings.json has all three hooks
+  skip     codex          CLI not on PATH; hooks not checked
+
+To install what is missing, run:
+  sudo apt install wl-clipboard
+```
 
 ## Your first workspace
 
@@ -66,17 +137,63 @@ A reboot ends the live processes. Saved layouts survive. The last recorded foreg
 | To do this | Use |
 | --- | --- |
 | Open terminal actions | **Menu +** or **F12** |
-| Add files and screenshots to the active pane | **📎 Attach**, **F8** or **Menu + → Attach** |
+| Add files and screenshots to an agent draft | **📎 Attach** or **Menu + → Attach** while Codex or Claude runs in the active pane, or **Ctrl+B** then **a** |
 | Enable or mute the chime across workspaces | **Menu + → Sound for agent questions…** or **Mute agent questions** |
-| Read an opted-in agent response | **F9**, **Reader** or **Menu + → Reader** |
-| Copy a single code block | **Snippets** or **Menu + → Snippets**, choose a block, then **Copy** |
+| Start Codex or Claude with Reader in an idle terminal | **Menu + → Start Codex with Reader** or **Start Claude with Reader** |
+| Read an opted-in agent response | **F9** or **Menu + → Reader** |
+| Copy a single code block | **Menu + → Snippets**, choose a block, then **Copy** |
 | Rename the active terminal | **✎** next to its name |
 | Exchange two terminals | **⇄ Swap**, then select the other terminal |
 | Resize a pane | Drag its divider |
 | Reorganize existing terminals | **Arrange side by side**, **Stack vertically** or **Arrange in a grid** |
+| Resize the rows of each grid column separately | **Arrange in a grid by columns**. tmux lets only one direction split independently: in **Arrange in a grid**, each row has its own vertical dividers instead |
 | Focus on a single terminal | **Maximize or restore** |
+| Hide a terminal and keep it running | **Menu + → Minimize terminal** |
+| Bring minimized terminals back | **▾ N minimized** on the toolbar, or **Menu + → Restore minimized (N)…** |
+| Change colours and dividers | **Menu + → Themes…** |
 
-Varanda saves after layout changes, renames, swaps, divider releases and returns to the picker. An abrupt exit may lose recent changes. Mouse pointer feedback depends on tmux and your terminal.
+**Menu +** groups its actions into **Workspace** and **Terminal** sections. The title shows the workspace name.
+
+Varanda saves after layout changes, renames, swaps, minimize and restore, divider releases and returns to the picker. An abrupt exit may lose recent changes. Mouse pointer feedback depends on tmux and your terminal.
+
+### Themes
+
+**Menu + → Themes…** opens a small popup with three lists. Each change shows at once on the toolbar and the dividers behind the popup.
+
+| List | Choices |
+| --- | --- |
+| **Theme** | Toolbar colours: **Varanda** (default), **Nord**, **Dracula**, **Gruvbox**, **Solarized Dark**, **Monokai**, **Tokyo Night** and **Catppuccin Mocha** |
+| **Dividers** | **Lines** (default), **Soft lines**, **Lines in a gutter**, **Soft lines, active title only** and **Soft band without lines**. All but **Lines** use a wider title with the active terminal’s name highlighted. |
+| **Divider colour** | **Theme colour** (default) or **Blue**, **Teal**, **Green**, **Amber**, **Rose** and **Purple** |
+
+Use **↑ ↓** to preview, **Tab** or **← →** to switch lists, **Enter** to keep the choice and **Esc** or **q** to return to the saved one. Closing the terminal or detaching while the popup is open also undoes the preview. In a window narrower than 80 columns, the popup shows one list at a time with the list names as tabs. Below 40×14 it asks you to enlarge the window or use the shell commands. The choice applies to every workspace and survives `varanda --reload` and restarts. Themes change only Varanda’s toolbar and dividers. Your terminal’s own colours and font stay as they are.
+
+The divider colours are a fixed, tested set rather than free choice. Each has a clear hue, unlike the greys terminals use for text, and at least 3:1 contrast with every theme’s background, the WCAG minimum for interface elements. A divider colour paints the inactive terminals’ dividers. The active terminal keeps the theme’s highlight, so focus stays easy to spot. In **Soft lines, active title only**, every divider takes the colour and the title alone marks focus. In **Soft band without lines**, the colour only tints the band, so terminal titles drawn on it stay readable at 3:1 or more.
+
+The same choices are available from the shell:
+
+```bash
+varanda themes list          # also: status, or a name such as nord
+varanda borders gutter       # divider style; list and status work too
+varanda borders color teal   # divider colour; theme restores the default
+```
+
+Choosing a default removes its saved file.
+
+**Pane padding.** tmux has no padding option, so text normally touches the divider. With tmux 3.6 or later, Varanda keeps a blank column at the left of every terminal. It is an always-on tmux scrollbar drawn in the terminal’s own colours, with its clicks turned off. tmux 3.4 and 3.5 ignore it, and `varanda extra-deps` reports `missing  pane padding`. For space at the window’s outer edges, use your terminal emulator’s padding setting.
+
+### Minimize terminals
+
+**Minimize terminal** takes the active terminal off the screen without stopping it. Its program keeps running and the question chime still sounds for it. Reader, Snippets and Attach act on the terminal on screen, so use them after restoring it. The other terminals share the freed space. The last terminal on screen cannot be minimized. The item appears after `varanda --reload` has loaded the current toolbar.
+
+While any terminal is minimized, the toolbar shows **▾ N minimized**. Click it, or choose **Menu + → Restore minimized (N)…**, then pick one terminal or **All terminals**. A restored terminal opens beside the active one and takes the focus. When the last one returns, Varanda reapplies the layout and positions you had before the first minimize, provided the workspace has the same terminals. If you added or closed terminals in between, or reopened the workspace, the restored terminals stay where they were split in, beside the active one. A crowded window is first evened out into a grid.
+
+- **End and reopen** — Minimized terminals are saved with the workspace. They reopen minimized, and the picker lists them as `Name (program, minimized)`. As with every saved terminal, reopening starts a fresh shell.
+- **Closing the last terminal on screen** — **Close terminal** first brings the minimized terminals back, then closes the chosen one. The workspace keeps running.
+- **The last shell on screen exits** — A minimized terminal takes its place on screen automatically.
+- **tmux keys** — Reaching a hidden window with tmux’s own window keys switches straight back. Windows created with tmux keys are outside Varanda: they are neither counted as minimized nor saved.
+
+Each minimized terminal waits in its own hidden tmux window. Workspace files that contain minimized terminals add a sixth `min` field to those lines. Older Varanda versions cannot open such files; restore all terminals before downgrading.
 
 ## Agent question chime
 
@@ -89,13 +206,13 @@ Choose **Menu + → Sound for agent questions…** to hear a short two-note bell
 | `varanda chime status` | Show the saved preference |
 | `varanda chime off` | Mute alerts, also available from **Menu + → Mute agent questions** |
 
-**Off by default.** While enabled, one local monitor checks up to 20 visible lines near the cursor about once a second in recognized local agent panes. It looks for interactive questions, approval dialogs and replies ending in a question mark. It keeps process identifiers and duplicate detection state between checks. No screen text is saved or sent.
+**Off by default.** While enabled, one local monitor checks up to 20 visible lines near the cursor or the bottom of the pane about four times a second in recognized local agent panes. It looks for interactive questions, approval dialogs and replies ending in a question mark. It keeps process identifiers and duplicate detection state between checks. No screen text is saved or sent.
 
-The monitor skips questions already visible at startup, ordinary shell panes and tmux copy mode. Simultaneous questions share a chime. Detection depends on the CLI layout and wording. Long replies, translations and brief prompts can be missed. An example question can also trigger an alert.
+The monitor skips questions already visible at startup, ordinary shell panes and tmux copy mode. Each newly detected dialog gets a chime. If two panes ask at once, the sounds play in sequence. Moving between options in the same dialog stays quiet. Detection depends on the CLI layout and wording. Long replies, translations and brief prompts can be missed. Reopening an identical dialog between two checks can look like a single request. An example question can also trigger an alert.
 
 ## Attachments
 
-1. Focus the pane containing your draft. Choose **📎 Attach** or press **F8**. **Ctrl+Shift+A** also works when your terminal and tmux distinguish it from Ctrl+A.
+1. Focus the pane containing your draft. Click **📎 Attach** next to **Menu +**, or press **Ctrl+B**, release both keys and press lowercase **a**. **F12 → Attach** also works. **📎 Attach** and the menu entry appear only while Codex or Claude runs in the active pane. The shortcut works in any pane.
 2. Drop local files, choose **Add files…** or press **Ctrl+V** inside the window after each screenshot. Each paste keeps a separate full-resolution capture. Varanda leaves the system clipboard unchanged.
 3. Review thumbnails and sizes, use the arrows to reorder items or **×** to remove one. Closing the window keeps the pending tray for that terminal.
 4. Choose **Paste into terminal**. Check the image markers in Codex or Claude Code, finish your draft and submit it yourself. Other files are path references. Bash asks before inserting shell-quoted paths.
@@ -117,7 +234,9 @@ varanda snippets launch codex
 varanda reader launch claude
 ```
 
-Reader and Snippets appear in the toolbar and **Menu +** only in a pane running a launched agent. Both launch modes accept either CLI. Existing unwrapped sessions stay outside the integration. See the [three PTY snapshots](docs/reader-snapshots.md) and [validation report](docs/reader-validation.md) for current test coverage. End-to-end support for the installed CLIs remains experimental. Use the agent’s own `/copy` if a response is unavailable.
+At an idle prompt, **Menu + → Start Codex with Reader** or **Start Claude with Reader** types `varanda reader launch codex` or `claude` into the active pane and runs it. Type the command yourself to add CLI arguments or to start a blocks-only run. Varanda adds `--no-daemon` to Codex in both cases.
+
+Reader and Snippets appear in **Menu +** only in a pane running a launched agent. **F9** opens the default view there. Once that agent exits and the pane is back at its own Bash prompt, the next **Menu +** clears the old run and offers the start items again. Both launch modes accept either CLI. Existing unwrapped sessions stay outside the integration. See the [three PTY snapshots](docs/reader-snapshots.md) and [validation report](docs/reader-validation.md) for current test coverage. End-to-end support for the installed CLIs remains experimental. Use the agent’s own `/copy` if a response is unavailable.
 
 ## Clear command history
 
@@ -140,12 +259,13 @@ source ~/.config/varanda/clear.bash
 
 ## Local data and privacy
 
-Varanda uses a separate tmux server named `varanda` and one tmux window per workspace. Create panes through Varanda so each gets a stable terminal ID, a separate history and its own attachment tray.
+Varanda uses a separate tmux server named `varanda` and one tmux window per workspace, plus one hidden window per [minimized terminal](#minimize-terminals). Create panes through Varanda so each gets a stable terminal ID, a separate history and its own attachment tray.
 
 | Local path | Contents |
 | --- | --- |
 | `$XDG_CACHE_HOME/varanda/attachments/` | Private per-terminal trays and clipboard captures. Defaults to `~/.cache/varanda/attachments/` |
 | `~/.config/varanda/chime` | Presence of this file enables the question chime |
+| `~/.config/varanda/theme`, `borders`, `border-color` | The chosen theme, divider style and divider colour. Absent means the default. |
 | `$XDG_RUNTIME_DIR/varanda-reader/` | Opted-in agent responses or code blocks with a 30-minute access limit |
 | `~/.config/varanda/workspaces/` | Layouts, terminal names, IDs, focus, last programs and paths |
 | `~/.config/varanda/history/` | Plaintext Bash history per terminal |
@@ -167,8 +287,11 @@ cargo install --locked --path . --force
 
 Run `varanda --reload` to refresh the toolbar if the `varanda` server is already running. Otherwise, start `varanda` normally. An already open launcher keeps its original code until you quit the picker and run `varanda` again. This is especially important when updating from a build that reported an installation path error.
 
+- **Start Codex/Claude with Reader missing** — These items appear only at the pane’s own idle Bash prompt. They are hidden while any program runs there, including a Codex or Claude started without Reader. Exit that program first, or type `varanda reader launch claude` yourself. A nested shell, such as `bash` started inside the pane, also hides them.
+- **Attach missing** — It appears only while Codex or Claude runs in the active pane. After an update, run `varanda --reload` from a separate shell. This updates the running tmux toolbar without restarting your CLI. Narrow windows show **Attach** without the icon.
 - **Missing folder** — Restore the saved path before reopening the workspace. An interrupted restore can leave a partial session.
 - **Launcher closed unexpectedly** — Run `tmux -L varanda list-sessions`. To reconnect directly to the example workspace, use `tmux -L varanda attach-session -t Web`.
+- **A feature does nothing** — Run `varanda extra-deps` to find a missing player, clipboard tool or agent hook.
 - **Settings location** — Run `varanda --init` to initialize and print the directory. Use `varanda --help` for CLI options.
 
 ## Test
@@ -184,6 +307,9 @@ bash verify.sh
 python3 tests/reader_tmux.py target/debug/varanda
 python3 tests/chime.py target/debug/varanda
 python3 tests/attachments.py target/debug/varanda
+bash tests/extra_deps.sh target/debug/varanda
+python3 tests/minimize.py target/debug/varanda
+python3 tests/themes.py target/debug/varanda
 ```
 
-The upgrade regression uses temporary command doubles. The history test requires Python 3 and pexpect. It runs Bash in a temporary terminal with a simulated tmux identity. The tmux tests create separate servers. The chime test uses simulated agents and silent audio players. The Attachments test uses Xvfb, xclip, xwininfo, libXtst and Python 3. See [the test matrix](docs/attachments.md#reproducing-the-tests) for Wayland and optional CLI checks. For a desktop smoke test, create a disposable workspace, split it, rename and swap panes, then drag the divider. Detach and reconnect. End the workspace and reopen it to check paths, layout and separate histories.
+The upgrade regression uses temporary command doubles. The history test requires Python 3 and pexpect. It runs Bash in a temporary terminal with a simulated tmux identity. The tmux tests create separate servers. The chime test uses simulated agents and silent audio players. The Attachments test uses Xvfb, xclip, xwininfo, libXtst and Python 3. The dependency check test runs `varanda extra-deps` against stub programs on a private PATH and HOME. The themes test attaches a client to a private tmux server and drives the live popup with arrow keys. The minimize test drives a private tmux server through minimize, restore, Close terminal, End workspace, reopening from the picker and a shell exit. See [the test matrix](docs/attachments.md#reproducing-the-tests) for Wayland and optional CLI checks. For a desktop smoke test, create a disposable workspace, split it, rename and swap panes, then drag the divider. Detach and reconnect. End the workspace and reopen it to check paths, layout and separate histories.

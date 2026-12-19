@@ -5,6 +5,12 @@
 - Add a GTK attachment tray per terminal with file selection, drag and drop, cumulative screenshots and ordered paste into a running prompt.
 - Add an optional two-note chime for questions and approval requests in local Codex and Claude Code panes.
 - Add opt-in Reader and Snippets popups for agent replies and fenced code blocks.
+- Add `varanda extra-deps` to report the external programs and agent hooks each feature needs, with an install command for the missing packages. Varanda still never installs packages itself.
+- Fix **Menu +** hiding **Start Codex/Claude with Reader** after a Reader run ended in that pane. The pane kept the old run’s mark, so the menu still showed Reader and Snippets.
+- Add **Minimize terminal**: hide a terminal while its program keeps running, then restore one or all from **▾ N minimized** on the toolbar or **Menu +**. The original layout returns with the last one. Minimized terminals are saved and reopen minimized.
+- Add **Menu + → Themes…**: pick a toolbar theme, a divider style and a divider colour with a live preview in a popup. Six themes, five divider styles and a curated set of high-contrast colours. Also available as `varanda themes` and `varanda borders`. The default look is unchanged.
+- Add a one-column padding at the left of every terminal on tmux 3.6 or later, so text no longer touches the divider. Older tmux keeps the previous look.
+- Group **Menu +** into **Workspace** and **Terminal** sections. The dialog title now names the workspace.
 - Use the tmux socket `varanda`. Existing sessions on `varanda-v2` remain on that server. See the [upgrade instructions](README.md#update-and-troubleshoot) before reopening saved workspaces.
 
 Building this version also requires GTK 3.24 development files and pkg-config.
