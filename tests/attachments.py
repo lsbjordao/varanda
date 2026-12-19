@@ -108,21 +108,29 @@ def toolbar():
     termios.tcsetwinsize(slave, (40, 120))
     for opt in ("@uid", "@label"):
         tm("set-option", "-pt", "base", opt, "Base")
+    for legacy in ("F8", "C-S-a"):
+        tm("bind-key", "-n", legacy, "run-shell", "-b", '"$VARANDA_BIN" attachments open #{pane_id}')
     sp.run([binary, "--reload"], env=env, cwd=root, check=True)
+    for line in tm("list-keys", "-T", "root").splitlines():
+        if "attachments open" in line:
+            assert "MouseDown1Status " in line
+    assert "attachments open" in tm("list-keys", "-T", "prefix", "a")
     client = sp.Popen(["tmux", "-L", "varanda", "-f", "/dev/null", "attach", "-t", "base"],
                       env=env, cwd=root, stdin=slave, stdout=slave, stderr=slave)
     processes.append(client)
     try:
         wait(lambda: tm("list-clients"))
         time.sleep(.2)
-        # Attach occupies the range immediately to the left of Menu +.
-        for sequence in (b"\033[<0;104;1M\033[<0;104;1m", b"\033[19~"):
+        # Keep the shortcut hint in the F12 menu only.
+        bar = tm("show-options", "-gv", "status-right")
+        assert "Attach" in bar and "Ctrl+B" not in bar
+        for sequence in (b"\033[<0;104;1M\033[<0;104;1m", b"\x02a"):
             os.write(master, sequence)
             wait(gui)
             time.sleep(.25)
             key("Escape")
             wait(lambda: not gui())
-        print("Toolbar click and F8 passed")
+        print("Toolbar click, shortcut migration and Ctrl+B a passed")
     finally:
         tm("detach-client", "-s", "base")
         os.close(master)

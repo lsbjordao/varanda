@@ -26,6 +26,7 @@ case "$5" in
     attach-session) touch "$HOME/attached" ;;
     display-message) echo 'abcd,80x24,0,0,1' ;;
     list-panes) printf 'aa\tDesk\t1\tbash\t/\n' ;;
+    list-windows) printf '1\t\t@1\n' ;;
     *) exit 2 ;;
 esac
 STUB

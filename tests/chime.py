@@ -66,10 +66,24 @@ with tempfile.TemporaryDirectory() as tmp:
         wait(lambda: sounds() == 3)
         (home / "codex.txt").write_text("Which?\nenter to submit answer · esc to interrupt")
         wait(lambda: sounds() == 4)
+        # Replace one question with another without an intervening idle frame.
+        (home / "codex.txt").write_text("Which file?\n› 1. A\n  2. B\nenter to submit answer")
+        wait(lambda: sounds() == 5)
+        (home / "codex.txt").write_text("Which file?\n  1. A\n› 2. B\nenter to submit answer")
+        time.sleep(.9)
+        assert sounds() == 5
+        (home / "codex.txt").write_text("Working...")
+        time.sleep(.8)
+        # Both panes need a separate sound, including the same reopened dialog.
+        (home / "codex.txt").write_text("Which file?\n› 1. A\n  2. B\nenter to submit answer")
+        (home / "claude.txt").write_text("Do you want to proceed?\n❯ 1. Yes\n  2. No\nEsc to cancel · Tab to amend")
+        wait(lambda: sounds() == 7)
+        (home / "claude.txt").write_text("Another question?\n❯ 1. Yes\n  2. No\nEnter to select · Esc to cancel")
+        wait(lambda: sounds() == 8)
         run("chime", "off")
         (home / "claude.txt").write_text("⏺ Another question?\n❯ ")
         time.sleep(1.5)
-        assert sounds() == 4 and "off" in run("chime", "status")
+        assert sounds() == 8 and "off" in run("chime", "status")
         print("Chime, two detached agents, shell isolation, redraws, reload and mute passed.")
     finally:
         if (home / f"tmux-{os.getuid()}" / "varanda").is_socket():

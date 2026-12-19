@@ -86,7 +86,7 @@ def popup(fd, other, pane):
     before = tm("display-message", "-p", "-t", pane, "#{pane_width}x#{pane_height}")
     read(fd)
     read(other)
-    click(fd, 105)
+    click(fd, 116)  # Menu +; the zenity double chooses Reader (F9).
     data = bytearray()
 
     def appeared():
@@ -130,7 +130,9 @@ with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as stack:
         "codex": agent,
         "claude": agent,
         "xclip": '#!/bin/sh\ncat > "$HOME/copy"\n',
-        "zenity": "#!/bin/sh\necho 'Reader (F9)'\n",
+        # Records the list. With a cancel file it closes like Back.
+        "zenity": "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$HOME/menu\"\n"
+        "[ -e \"$HOME/cancel\" ] && exit 1\necho 'Reader (F9)'\n",
     }.items():
         (root / name).write_text(source)
         (root / name).chmod(0o700)
@@ -176,8 +178,34 @@ with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as stack:
         time.sleep(0.25)
         popup(b, a, ids[0])
         assert not list(root.glob("*.keys"))
+        # `reader launch` execs the agent, so its mark outlives it. Back at
+        # the pane's own Bash prompt, Menu + drops the stale mark and offers
+        # a new launch instead of Reader.
+        shell = tm("split-window", "-d", "-P", "-F", "#{pane_id}", "-c", tmp)
+        for k, v in [("@uid", "test9"), ("@label", "Shell"), ("@varanda_reader", "Reader")]:
+            tm("set-option", "-pt", shell, k, v)
+        wait(lambda: tm("display-message", "-p", "-t", shell, "#{pane_current_command}") == "bash")
+        (root / "cancel").touch()
+        sp.run([binary, "menu", shell], cwd=root, env=env, check=True, timeout=5)
+        items = (root / "menu").read_text().splitlines()
+        assert "Start Codex with Reader" in items and "Start Claude with Reader" in items, items
+        assert not any(i.startswith(("Reader", "Snippets")) for i in items), items
+        # Two sections; only the Action column is printed on a choice.
+        rows = items[items.index("--cancel-label=Back") + 1 :]
+        assert "--print-column=2" in items and "--hide-header" in items, items
+        assert rows[:2] == ["Workspace", "Arrange side by side"], rows
+        terminal = rows.index("Terminal")
+        assert rows[terminal + 1] == "New terminal on the right", rows
+        assert all(r in ("", "Workspace", "Terminal") for r in rows[::2]), rows
+        assert rows[terminal - 1] == "End workspace" and len(rows) % 2 == 0, rows
+        assert tm("display-message", "-p", "-t", shell, "#{@varanda_reader}") == ""
+        # A running launched agent keeps its Reader entries.
+        sp.run([binary, "menu", ids[0]], cwd=root, env=env, check=True, timeout=5)
+        items = (root / "menu").read_text().splitlines()
+        assert "Reader (F9)" in items and "Start Codex with Reader" not in items, items
+        (root / "cancel").unlink()
         print(
-            "Native toolbar, two clients, three panes, swap, rename, reconnect and input isolation passed."
+            "Native toolbar, two clients, three panes, swap, rename, reconnect, input isolation and stale Reader marks passed."
         )
     finally:
         if (root / f"tmux-{os.getuid()}" / "varanda").is_socket():

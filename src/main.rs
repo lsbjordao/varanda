@@ -1,7 +1,9 @@
 mod attachments;
 mod chime;
+mod deps;
 mod foreground;
 mod snippets;
+mod themes;
 use std::env;
 use std::io::Write;
 use std::path::Path;
@@ -75,6 +77,15 @@ fn configure(exe: &Path) -> Result<()> {
         return Err("Varanda has moved. Reopen the launcher from its new location.".into());
     }
     cmd(&["set-environment", "-g", "VARANDA_BIN", bin])?;
+    // Re-sourcing a tmux config leaves removed bindings behind. Only retire
+    // the legacy Attach shortcuts when they still belong to Varanda.
+    for key in ["F8", "C-S-a"] {
+        if cmd(&["list-keys", "-T", "root", key]).is_ok_and(|line| {
+            line.contains("$VARANDA_BIN") && line.contains("attachments open #{pane_id}")
+        }) {
+            cmd(&["unbind-key", "-nq", key])?;
+        }
+    }
     let mut child = tmux()
         .args(["source-file", "-"])
         .stdin(Stdio::piped())
@@ -87,6 +98,8 @@ fn configure(exe: &Path) -> Result<()> {
         .write_all(BAR.as_bytes())
         .map_err(|e| e.to_string())?;
     if child.wait().map_err(|e| e.to_string())?.success() {
+        // A saved theme replaces the defaults bar.conf just set.
+        let _ = themes::restore();
         // A sound failure must never block the workspace picker.
         if chime::enabled() {
             let _ = chime::start();
@@ -245,7 +258,7 @@ fn save(n: &str) -> Result<()> {
     if !valid(n) {
         return Err("Invalid name".into());
     }
-    let t = format!("={n}:");
+    let t = main_window(n)?;
     let layout = cmd(&["display-message", "-p", "-t", &t, "#{window_layout}"])?;
     let rows = cmd(&[
         "list-panes",
@@ -254,24 +267,42 @@ fn save(n: &str) -> Result<()> {
         "-F",
         "#{@uid}\t#{@label}\t#{pane_active}\t#{pane_current_command}\t#{pane_current_path}",
     ])?;
-    let data = format!("{layout}\n{rows}\n");
+    // Minimized terminals follow, marked by a sixth field. A workspace
+    // without them keeps the five-field format older versions read.
+    let hidden = cmd(&[
+        "list-panes",
+        "-s",
+        "-t",
+        &format!("={n}"),
+        "-F",
+        "#{@varanda_hidden}\t#{@uid}\t#{@label}\t0\t#{pane_current_command}\t#{pane_current_path}\tmin",
+    ])?;
+    let mut data = format!("{layout}\n{rows}\n");
+    for row in hidden.lines().filter_map(|l| l.strip_prefix("1\t")) {
+        data.push_str(row);
+        data.push('\n');
+    }
     parse(&data)?;
     write_private(&file(n), &data)
 }
 fn parse(s: &str) -> Result<(&str, Vec<Vec<&str>>)> {
     let mut lines = s.lines();
     let layout = lines.next().ok_or("Missing layout")?;
-    if layout.is_empty()
-        || !layout
+    // tmux 3.8 may still return its JSON layout after a live layout change
+    // (for example, swap-pane) until the server reloads the configuration.
+    // Both forms are valid input to `select-layout`.
+    let legacy = !layout.is_empty()
+        && layout
             .bytes()
-            .all(|b| b.is_ascii_hexdigit() || b"x,{}[]".contains(&b))
-    {
+            .all(|b| b.is_ascii_hexdigit() || b"x,{}[]".contains(&b));
+    let json = layout.starts_with('{') && layout.ends_with('}');
+    if !(legacy || json) {
         return Err("Invalid layout".into());
     }
     let mut rows = vec![];
     for line in lines {
         let v: Vec<_> = line.split('\t').collect();
-        if v.len() != 5
+        if !(v.len() == 5 || v.len() == 6 && v[5] == "min")
             || !valid(v[0])
             || !valid(v[1])
             || !matches!(v[2], "0" | "1")
@@ -292,6 +323,11 @@ fn parse(s: &str) -> Result<(&str, Vec<Vec<&str>>)> {
 fn restore(n: &str) -> Result<()> {
     let s = fs::read_to_string(file(n)).map_err(err)?;
     let (layout, rows) = parse(&s)?;
+    let (mut rows, mut hidden): (Vec<_>, Vec<_>) = rows.into_iter().partition(|v| v.len() == 5);
+    // Keep one terminal on screen even if the file minimized them all.
+    if rows.is_empty() {
+        rows = std::mem::take(&mut hidden);
+    }
     let mut first = String::new();
     let mut active = String::new();
     for (i, v) in rows.iter().enumerate() {
@@ -311,6 +347,13 @@ fn restore(n: &str) -> Result<()> {
         if v[2] == "1" {
             active = p
         }
+    }
+    // Each minimized terminal starts beside the first and leaves at once,
+    // so the saved layout still matches the visible panes.
+    for v in &hidden {
+        let p = spawn(n, Some((&first, "-h")), v[0], v[1], v[4])?;
+        attachments::restore_count(&p, v[0]);
+        hide(n, &p, v[1])?;
     }
     cmd(&["select-layout", "-t", &first, layout])?;
     if !active.is_empty() {
@@ -399,17 +442,8 @@ fn swap_terminal(n: &str, p: &str) -> Result<()> {
     if current != rows {
         return Err("The terminals have changed. Please select again.".into());
     }
-    cmd(&[
-        "swap-pane",
-        "-s",
-        p,
-        "-t",
-        &target,
-        ";",
-        "select-pane",
-        "-t",
-        p,
-    ])?;
+    cmd(&["swap-pane", "-s", p, "-t", &target])?;
+    cmd(&["select-pane", "-t", p])?;
     save(n)
 }
 // tmux starts a separate process for each click or F12 press. Keep the
@@ -441,6 +475,304 @@ fn try_dialog_lock(workspace: &str) -> Result<Option<fs::File>> {
     }
 }
 
+/// tmux's tiled shape: rows and columns for `n` panes.
+fn grid_shape(n: usize) -> (usize, usize) {
+    let (mut rows, mut cols) = (1, 1);
+    while rows * cols < n {
+        rows += 1;
+        if rows * cols < n {
+            cols += 1;
+        }
+    }
+    (rows, cols)
+}
+/// Splits `total` cells into `parts` sizes separated by one-cell borders.
+fn spread(total: usize, parts: usize) -> Result<Vec<usize>> {
+    let room = total.checked_sub(parts - 1).filter(|r| *r >= parts);
+    let room = room.ok_or("The window is too small for this layout.")?;
+    let mut v = vec![room / parts; parts];
+    v[parts - 1] += room % parts;
+    Ok(v)
+}
+fn layout_checksum(body: &str) -> String {
+    let mut c: u16 = 0;
+    for b in body.bytes() {
+        c = (c >> 1) | ((c & 1) << 15);
+        c = c.wrapping_add(b.into());
+    }
+    format!("{c:04x}")
+}
+/// Grid positions in the order tmux assigns panes to a column-first tree:
+/// each entry is the pane's index in tiled reading order.
+fn column_order(n: usize) -> Vec<Vec<usize>> {
+    let (rows, cols) = grid_shape(n);
+    (0..cols)
+        .map(|c| (0..rows).map(|r| r * cols + c).filter(|&i| i < n).collect())
+        .collect()
+}
+/// A tiled-shaped layout whose columns split independently. `ids` must be
+/// in the window's pane order, which tmux follows when assigning cells.
+fn column_grid(w: usize, h: usize, ids: &[&str]) -> Result<String> {
+    let columns = column_order(ids.len());
+    let widths = spread(w, columns.len())?;
+    let (mut x, mut next, mut cells) = (0, 0, vec![]);
+    for (col, cw) in columns.iter().zip(widths) {
+        let mut y = 0;
+        let mut leaves = vec![];
+        for ch in spread(h, col.len())? {
+            leaves.push(format!("{cw}x{ch},{x},{y},{}", ids[next]));
+            next += 1;
+            y += ch + 1;
+        }
+        cells.push(if leaves.len() == 1 {
+            leaves.remove(0)
+        } else {
+            format!("{cw}x{h},{x},0[{}]", leaves.join(","))
+        });
+        x += cw + 1;
+    }
+    let body = if cells.len() == 1 {
+        // A lone column already spans the window at 0,0.
+        cells.remove(0)
+    } else {
+        format!("{w}x{h},0,0{{{}}}", cells.join(","))
+    };
+    Ok(format!("{},{body}", layout_checksum(&body)))
+}
+fn arrange_columns(p: &str) -> Result<()> {
+    let size = cmd(&["display-message", "-p", "-t", p, "#{window_layout}"])?;
+    let (w, h) = size
+        .split(',')
+        .nth(1)
+        .and_then(|s| s.split_once('x'))
+        .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
+        .ok_or("Unexpected tmux layout.")?;
+    let mut panes: Vec<String> = cmd(&["list-panes", "-t", p, "-F", "#{pane_id}"])?
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    let want: Vec<String> = column_order(panes.len())
+        .concat()
+        .into_iter()
+        .map(|i| panes[i].clone())
+        .collect();
+    // Keep each terminal where the tiled grid puts it.
+    for (k, id) in want.iter().enumerate() {
+        if panes[k] != *id {
+            cmd(&["swap-pane", "-d", "-s", id, "-t", &panes[k]])?;
+            let j = panes.iter().position(|x| x == id).ok_or("Pane moved.")?;
+            panes.swap(k, j);
+        }
+    }
+    let ids: Vec<&str> = panes.iter().map(|s| &s[1..]).collect();
+    cmd(&["select-layout", "-t", p, &column_grid(w, h, &ids)?])?;
+    Ok(())
+}
+
+/// A minimized terminal lives alone in a window marked with this option.
+/// The workspace's one unmarked window is the one on screen.
+const HIDDEN: &str = "@varanda_hidden";
+
+/// The window on screen: the current one unless it is hidden, which happens
+/// only for a moment. A window made with tmux's own keys is not minimized.
+fn main_window(n: &str) -> Result<String> {
+    let rows = cmd(&[
+        "list-windows",
+        "-t",
+        &format!("={n}"),
+        "-F",
+        "#{window_active}\t#{@varanda_hidden}\t#{window_id}",
+    ])?;
+    let visible: Vec<(&str, &str)> = rows
+        .lines()
+        .filter_map(|l| {
+            let mut f = l.split('\t');
+            let (active, hidden, id) = (f.next()?, f.next()?, f.next()?);
+            (hidden != "1").then_some((active, id))
+        })
+        .collect();
+    visible
+        .iter()
+        .find(|(active, _)| *active == "1")
+        .or(visible.first())
+        .map(|(_, id)| id.to_string())
+        .ok_or_else(|| "No terminal is on screen.".into())
+}
+/// Minimized terminals of workspace `n`, as (pane id, label).
+fn minimized(n: &str) -> Result<Vec<(String, String)>> {
+    let rows = cmd(&["list-panes", "-s", "-t", &format!("={n}"), "-F", "#{@varanda_hidden}\t#{pane_id}\t#{@label}"])?;
+    Ok(rows
+        .lines()
+        .filter_map(|l| l.strip_prefix("1\t")?.split_once('\t'))
+        .map(|(id, label)| (id.to_string(), label.to_string()))
+        .collect())
+}
+/// Move a pane off screen. Its process, ID and pane options stay. The
+/// destination names the workspace: without it, tmux picks the most recently
+/// used session. One tmux call marks the window, so no save sees it unmarked.
+fn hide(n: &str, p: &str, label: &str) -> Result<()> {
+    let dest = format!("={n}:");
+    cmd(&["break-pane", "-d", "-s", p, "-t", &dest, "-n", label, ";", "set-option", "-w", "-t", p, HIDDEN, "1"])?;
+    Ok(())
+}
+/// Minimizing relies on the reloaded toolbar: its hook brings a terminal
+/// back when the window on screen closes, and it hides the window list.
+fn can_minimize() -> bool {
+    cmd(&["show-hooks", "-g", "session-window-changed"]).is_ok_and(|h| h.contains(" unhide "))
+}
+fn minimize(n: &str, p: &str) -> Result<()> {
+    if cmd(&["display-message", "-p", "-t", p, "#{window_panes}"])? == "1" {
+        return Err("Keep at least one terminal on screen.".into());
+    }
+    // Remember the full layout once, before the first terminal leaves.
+    if minimized(n)?.is_empty() {
+        let layout = cmd(&["display-message", "-p", "-t", p, "#{window_layout}"])?;
+        let order = cmd(&["list-panes", "-t", p, "-F", "#{pane_id}"])?.replace('\n', " ");
+        // Option commands resolve a pane target: "=n" alone matches nothing.
+        cmd(&["set-option", "-t", &format!("={n}:"), "@varanda_layout", &layout])?;
+        cmd(&["set-option", "-t", &format!("={n}:"), "@varanda_order", &order])?;
+    }
+    let label = cmd(&["display-message", "-p", "-t", p, "#{@label}"])?;
+    hide(n, p, &label)
+}
+/// Bring minimized panes back beside `p`. The last one to return restores
+/// the layout from before the first minimize if the same panes are present.
+fn unminimize(n: &str, p: &str, ids: &[String]) -> Result<()> {
+    for id in ids {
+        let join = ["join-pane", "-h", "-s", id.as_str(), "-t", p];
+        if cmd(&join).is_err() {
+            // Too little room for another split: even out and retry once.
+            cmd(&["select-layout", "-t", p, "tiled"])?;
+            cmd(&join)?;
+        }
+    }
+    if !minimized(n)?.is_empty() {
+        return Ok(());
+    }
+    let s = format!("={n}:");
+    let layout = cmd(&["show-options", "-qv", "-t", &s, "@varanda_layout"])?;
+    let order = cmd(&["show-options", "-qv", "-t", &s, "@varanda_order"])?;
+    cmd(&["set-option", "-u", "-t", &s, "@varanda_layout"])?;
+    cmd(&["set-option", "-u", "-t", &s, "@varanda_order"])?;
+    let order: Vec<&str> = order.split_whitespace().collect();
+    let mut now: Vec<String> = cmd(&["list-panes", "-t", p, "-F", "#{pane_id}"])?
+        .lines()
+        .map(String::from)
+        .collect();
+    let mut sorted = now.clone();
+    sorted.sort();
+    let mut expected: Vec<String> = order.iter().map(|s| s.to_string()).collect();
+    expected.sort();
+    if layout.is_empty() || sorted != expected {
+        return Ok(());
+    }
+    // tmux fills a layout in pane order: put each pane back in its slot.
+    for k in 0..order.len() {
+        if now[k] != order[k] {
+            let j = now.iter().position(|id| id == order[k]).ok_or("Pane moved")?;
+            cmd(&["swap-pane", "-d", "-s", order[k], "-t", &now[k]])?;
+            now.swap(k, j);
+        }
+    }
+    // A resized window can reject the old layout; the panes are back anyway.
+    cmd(&["select-layout", "-t", p, &layout]).ok();
+    Ok(())
+}
+/// The toolbar's "minimized" button and Menu +: one terminal or all of them.
+fn restore_dialog(n: &str, p: &str) -> Result<()> {
+    let hidden = minimized(n)?;
+    if hidden.is_empty() {
+        return Ok(());
+    }
+    let mut items = vec![
+        "--list",
+        "--title=Restore minimized terminals",
+        "--text=Select a terminal to restore.",
+        "--height=360",
+        "--width=380",
+        "--column=ID",
+        "--column=Terminal",
+        "--hide-column=1",
+        "--print-column=1",
+        "--hide-header",
+        "--ok-label=Restore",
+        "--cancel-label=Back",
+        "all",
+        "All terminals",
+    ];
+    for (id, label) in &hidden {
+        items.extend([id.as_str(), label.as_str()]);
+    }
+    let Some(choice) = dialog(&items)? else {
+        return Ok(());
+    };
+    let ids: Vec<String> = match choice.as_str() {
+        "all" => hidden.into_iter().map(|(id, _)| id).collect(),
+        id => hidden.into_iter().filter(|(h, _)| h == id).map(|(id, _)| id).collect(),
+    };
+    unminimize(n, p, &ids)?;
+    save(n)
+}
+/// tmux shows another window when the one on screen closes, e.g. after its
+/// last shell exits. A minimized terminal then becomes the visible one.
+fn unhide_current(n: &str, p: &str) -> Result<()> {
+    if cmd(&["display-message", "-p", "-t", p, "#{@varanda_hidden}"])? != "1" {
+        return Ok(());
+    }
+    match main_window(n) {
+        Ok(w) => {
+            cmd(&["select-window", "-t", &w])?;
+        }
+        Err(_) => {
+            cmd(&["set-option", "-w", "-u", "-t", p, HIDDEN])?;
+            save(n)?;
+        }
+    }
+    Ok(())
+}
+
+const ATTACH: &str = "Attach (Ctrl+B then a)";
+const CODEX: &str = "Start Codex with Reader";
+const CLAUDE: &str = "Start Claude with Reader";
+
+/// The verified local program in the pane's foreground, if any.
+fn pane_app(p: &str) -> Option<foreground::App> {
+    let pane = snippets::binding::Pane::resolve(p).ok()?;
+    foreground::foreground(pane.root)
+        .ok()
+        .map(|(_, _, app)| app)
+}
+/// The pane's own Bash holds the foreground, so typed text reaches its prompt.
+fn idle_shell(p: &str) -> bool {
+    pane_app(p) == Some(foreground::App::Bash)
+}
+
+/// How to call this binary from a shell: `varanda` when PATH finds this
+/// executable, otherwise its absolute path quoted for Bash.
+fn self_command() -> Result<String> {
+    let exe = env::current_exe().and_then(fs::canonicalize).map_err(err)?;
+    let on_path = env::var_os("PATH").is_some_and(|path| {
+        env::split_paths(&path).any(|d| fs::canonicalize(d.join("varanda")).is_ok_and(|f| f == exe))
+    });
+    if on_path {
+        return Ok("varanda".into());
+    }
+    Ok(shell_quote(
+        exe.to_str()
+            .ok_or("The installation path must be valid UTF-8.")?,
+    ))
+}
+fn shell_quote(s: &str) -> String {
+    if !s.is_empty()
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"/._-+".contains(&b))
+    {
+        s.into()
+    } else {
+        format!("'{}'", s.replace('\'', "'\\''"))
+    }
+}
+
 fn menu(p: &str, mode: &str, client: Option<&str>) -> Result<()> {
     if !pane_id(p) {
         return Err("Invalid terminal".into());
@@ -452,52 +784,97 @@ fn menu(p: &str, mode: &str, client: Option<&str>) -> Result<()> {
     if mode == "autosave" {
         return save(&n);
     }
+    if mode == "unhide" {
+        return unhide_current(&n, p);
+    }
     let Some(_dialog_guard) = try_dialog_lock(&n)? else {
         return Ok(());
     };
     match mode {
         "rename" => return rename_terminal(&n, p),
         "swap" => return swap_terminal(&n, p),
+        "restore" => return restore_dialog(&n, p),
         _ => {}
     }
     // Reader is optional. A missing client must not disable workspace controls.
     let origin = client.map(|id| snippets::Target::capture(p, id));
-    // Offer only what this pane's opted-in run can show, as the toolbar does.
-    let reader = cmd(&["display-message", "-p", "-t", p, "#{@varanda_reader}"]).unwrap_or_default();
+    // Offer only what this pane's opted-in run can show.
+    let mut reader = cmd(&["display-message", "-p", "-t", p, "#{@varanda_reader}"]).unwrap_or_default();
+    // Typing into the pane is safe only at an idle Varanda prompt with no run.
+    let app = pane_app(p);
+    // `reader launch` execs the agent, so nothing clears the mark when it
+    // exits. Back at the pane's own prompt the run is over: drop the stale
+    // mark so F9 stops opening it and the menu offers a new launch.
+    if !reader.is_empty() && app == Some(foreground::App::Bash) {
+        let _ = cmd(&["set-option", "-p", "-t", p, "@varanda_reader", ""]);
+        reader.clear();
+    }
     // F9 in bar.conf opens the first entry: name it here so it is found.
     let readers: &[&str] = match reader.as_str() {
         "Reader" => &["Reader (F9)", "Snippets"],
         "Snippets" => &["Snippets (F9)"],
         _ => &[],
     };
-    let mut items = vec![
-        "--list",
-        "--title=Varanda · Terminals",
-        "--height=550",
-        "--width=410",
-        "--column=Action",
-        "--ok-label=Choose",
-        "--cancel-label=Back",
-        "New terminal on the right",
-        "New terminal below",
-    ];
+    // Attach serves agent drafts. Ctrl+B then a still opens it anywhere.
+    let attach: &[&str] = match app {
+        Some(foreground::App::Codex | foreground::App::Claude | foreground::App::Manual) => {
+            &[ATTACH]
+        }
+        _ => &[],
+    };
+    let starters: &[&str] = if readers.is_empty() && app == Some(foreground::App::Bash) {
+        &[CODEX, CLAUDE]
+    } else {
+        &[]
+    };
     let sound = if chime::enabled() {
         "Mute agent questions"
     } else {
         "Sound for agent questions…"
     };
-    items.extend(["Attach (F8)", sound]);
-    items.extend(readers);
-    items.extend([
-        "Swap positions…",
-        "Maximize or restore",
+    let hidden = minimized(&n).unwrap_or_default();
+    let restore = format!("Restore minimized ({})…", hidden.len());
+    let mut workspace = vec![
         "Arrange side by side",
         "Stack vertically",
         "Arrange in a grid",
-        "Rename workspace",
-        "Close terminal",
-        "End workspace",
-    ]);
+        "Arrange in a grid by columns",
+    ];
+    if !hidden.is_empty() {
+        workspace.push(&restore);
+    }
+    workspace.extend(["Themes…", "Rename workspace", "End workspace"]);
+    let several = cmd(&["display-message", "-p", "-t", p, "#{window_panes}"])? != "1";
+    let mut terminal = vec!["New terminal on the right", "New terminal below"];
+    terminal.extend(attach);
+    terminal.extend(readers);
+    terminal.extend(starters);
+    terminal.extend([sound, "Swap positions…", "Maximize or restore"]);
+    if several && can_minimize() {
+        terminal.push("Minimize terminal");
+    }
+    terminal.push("Close terminal");
+    let title = format!("--title=Varanda · {n}");
+    let mut items = vec![
+        "--list",
+        &title,
+        "--height=600",
+        "--width=470",
+        // Zenity has no separators: the first column labels each section
+        // once and only the action column is printed. Without headers the
+        // rows cannot be re-sorted out of their sections.
+        "--column=Section",
+        "--column=Action",
+        "--print-column=2",
+        "--hide-header",
+        "--ok-label=Choose",
+        "--cancel-label=Back",
+    ];
+    for (section, actions) in [("Workspace", &workspace[..]), ("Terminal", &terminal[..])] {
+        for (i, action) in actions.iter().enumerate() {
+            items.extend([if i == 0 { section } else { "" }, *action]);
+        }
+    }
     let Some(action) = dialog(&items)? else {
         return Ok(());
     };
@@ -510,7 +887,7 @@ fn menu(p: &str, mode: &str, client: Option<&str>) -> Result<()> {
             return Ok(());
         }
         "Mute agent questions" => return chime::set(false),
-        "Attach (F8)" => {
+        ATTACH if !attach.is_empty() => {
             drop(_dialog_guard);
             return attachments::run(&["open".into(), p.into()]);
         }
@@ -519,6 +896,23 @@ fn menu(p: &str, mode: &str, client: Option<&str>) -> Result<()> {
             return origin
                 .ok_or("Reload the toolbar to use Reader.")??
                 .open(a.starts_with("Reader"));
+        }
+        a if starters.contains(&a) => {
+            // The launch must run in the pane's own shell: binding checks
+            // process ancestry. Recheck, since an agent may have started.
+            if !idle_shell(p) {
+                return Err("Start the agent at an idle Varanda prompt.".into());
+            }
+            let cli = if a == CODEX { "codex" } else { "claude" };
+            cmd(&[
+                "send-keys",
+                "-t",
+                p,
+                "-l",
+                &format!("{} reader launch {cli}", self_command()?),
+            ])?;
+            cmd(&["send-keys", "-t", p, "Enter"])?;
+            return Ok(());
         }
         "New terminal on the right" | "New terminal below" => {
             let Some(d) = folder()? else { return Ok(()) };
@@ -557,8 +951,33 @@ fn menu(p: &str, mode: &str, client: Option<&str>) -> Result<()> {
         "Arrange in a grid" => {
             cmd(&["select-layout", "-t", p, "tiled"])?;
         }
+        "Arrange in a grid by columns" => arrange_columns(p)?,
+        "Minimize terminal" => minimize(&n, p)?,
+        "Themes…" => {
+            drop(_dialog_guard);
+            return themes::open(p, client);
+        }
+        a if a == restore && !hidden.is_empty() => {
+            drop(_dialog_guard);
+            return restore_dialog(&n, p);
+        }
         "Close terminal" => {
-            if !confirm("Stop the process in this terminal? Closing the last terminal saves and ends the workspace.")?{return Ok(())}
+            let question = if hidden.is_empty() {
+                "Stop the process in this terminal? Closing the last terminal saves and ends the workspace."
+            } else {
+                "Stop the process in this terminal? Minimized terminals return to the screen if this is the last one shown."
+            };
+            if !confirm(question)? {
+                return Ok(());
+            }
+            // Minimized terminals return first, so closing the last one on
+            // screen never leaves a workspace with nothing visible.
+            if !hidden.is_empty()
+                && cmd(&["display-message", "-p", "-t", p, "#{window_panes}"])? == "1"
+            {
+                let ids: Vec<String> = hidden.iter().map(|(id, _)| id.clone()).collect();
+                unminimize(&n, p, &ids)?;
+            }
             save(&n)?;
             let last = cmd(&["display-message", "-p", "-t", p, "#{window_panes}"])? == "1";
             cmd(&["kill-pane", "-t", p])?;
@@ -633,11 +1052,12 @@ fn chooser(exe: &Path) -> Result<bool> {
             .skip(1)
             .filter_map(|l| {
                 let c: Vec<_> = l.split('\t').collect();
-                if c.len() == 5 && valid(c[1]) {
+                if (c.len() == 5 || c.len() == 6 && c[5] == "min") && valid(c[1]) {
                     Some(format!(
-                        "{} ({})",
+                        "{} ({}{})",
                         c[1],
-                        if valid(c[3]) { c[3] } else { "…" }
+                        if valid(c[3]) { c[3] } else { "…" },
+                        if c.len() == 6 { ", minimized" } else { "" }
                     ))
                 } else {
                     None
@@ -753,6 +1173,29 @@ fn run() -> Result<()> {
         }
         return Ok(());
     }
+    if a.get(1).map(String::as_str) == Some("extra-deps") {
+        // Plain report, no Zenity dialog: Zenity may be what is missing.
+        if let Err(e) = deps::run(&a[2..]) {
+            eprintln!("Varanda: {e}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    if let Some(kind @ ("themes" | "borders")) = a.get(1).map(String::as_str) {
+        let rest = &a[2..];
+        let done = if env::var_os("HOME").is_none_or(|h| h.is_empty()) {
+            Err("HOME is not set.".to_string())
+        } else if kind == "themes" && rest.first().is_some_and(|a| a == "pick") && rest.len() <= 2 {
+            themes::pick(rest.get(1).map(String::as_str))
+        } else {
+            themes::run(kind, rest)
+        };
+        if let Err(e) = done {
+            eprintln!("Varanda: {e}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     if a.get(1).map(String::as_str) == Some("attachments") {
         return attachments::run(&a[2..]);
     }
@@ -768,7 +1211,7 @@ fn run() -> Result<()> {
         return Ok(());
     }
     if a.len() == 2 && matches!(a[1].as_str(), "--help" | "-h") {
-        println!("Varanda {}\n\nUsage: varanda [OPTION]\n       varanda reader|snippets launch codex|claude [args…]\n       varanda reader status|blocks|clear|off\n       varanda chime on|off|test|status    Agent question sound\n       varanda attachments clean    Delete orphaned captures\n       varanda clear    Delete Bash command history in this Varanda terminal\n\n  (no option)   Open the workspace picker\n  --init        Prepare local settings and print their directory\n  --reload      Reload the toolbar on the running Varanda server\n  -V, --version Show the version\n  -h, --help    Show this help",env!("CARGO_PKG_VERSION"));
+        println!("Varanda {}\n\nUsage: varanda [OPTION]\n       varanda reader|snippets launch codex|claude [args…]\n       varanda reader status|blocks|clear|off\n       varanda chime on|off|test|status    Agent question sound\n       varanda attachments clean    Delete orphaned captures\n       varanda clear    Delete Bash command history in this Varanda terminal\n       varanda extra-deps    Check the external programs Varanda uses\n       varanda themes list|status|THEME    Toolbar and divider colours\n       varanda borders [color] list|status|NAME    Divider style or colour\n\n  (no option)   Open the workspace picker\n  --init        Prepare local settings and print their directory\n  --reload      Reload the toolbar on the running Varanda server\n  -V, --version Show the version\n  -h, --help    Show this help",env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
     if a.get(1).map(String::as_str) == Some("clear") {
@@ -776,7 +1219,7 @@ fn run() -> Result<()> {
         std::process::exit(1);
     }
     init()?;
-    if a.len() == 3 && matches!(a[1].as_str(), "menu" | "rename" | "swap" | "autosave") {
+    if a.len() == 3 && matches!(a[1].as_str(), "menu" | "rename" | "swap" | "autosave" | "restore" | "unhide") {
         return menu(&a[2], &a[1], None);
     }
     if a.len() == 4 && a[1] == "menu" {
@@ -809,11 +1252,35 @@ fn main() {
 mod tests {
     use super::*;
     #[test]
+    fn quotes_launcher_path_for_bash() {
+        assert_eq!(
+            shell_quote("/usr/local/bin/varanda"),
+            "/usr/local/bin/varanda"
+        );
+        assert_eq!(shell_quote("/home/a b/varanda"), "'/home/a b/varanda'");
+        assert_eq!(shell_quote("/x/it's"), "'/x/it'\\''s'");
+    }
+    #[test]
     fn names() {
         assert!(valid("Field-Notes"));
         for n in ["", "-a", "a.b", "a:b", "/tmp", "a b", "#S"] {
             assert!(!valid(n))
         }
+    }
+    #[test]
+    fn column_grid_matches_tmux() {
+        // Checksum of a layout tmux itself produced.
+        assert_eq!(
+            layout_checksum("262x58,0,0[262x26,0,0{72x26,0,0,0,189x26,73,0,1},262x31,0,27{130x31,0,27,2,131x31,131,27,4}]"),
+            "16d5"
+        );
+        assert_eq!(column_order(4), [vec![0, 2], vec![1, 3]]);
+        assert_eq!(column_order(5), [vec![0, 2, 4], vec![1, 3]]);
+        assert_eq!(column_order(2), [vec![0, 1]]);
+        let g = column_grid(81, 24, &["1", "2", "3", "4"]).unwrap();
+        assert!(g.ends_with(",81x24,0,0{40x24,0,0[40x11,0,0,1,40x12,0,12,2],40x24,41,0[40x11,41,0,3,40x12,41,12,4]}"));
+        assert_eq!(column_grid(80, 24, &["7"]).unwrap()[5..], *"80x24,0,0,7");
+        assert!(column_grid(2, 24, &["1", "2", "3"]).is_err());
     }
     #[test]
     fn layout() {
@@ -846,12 +1313,15 @@ mod tests {
         }
         assert!(b.contains("MouseDown1StatusRight run-shell"));
         assert!(b.contains("F12 run-shell"));
-        assert!(b.contains("range=user|reader"));
-        assert!(b.contains("range=user|snippets"));
+        assert!(b.contains("range=user|attach"));
+        assert!(b.contains("bind-key -T prefix a run-shell"));
+        assert!(!b.contains("bind -n F8") && !b.contains("bind -n C-S-a"));
+        assert!(!b.contains("range=user|reader") && !b.contains("range=user|snippets"));
         assert!(b.contains("menu #{pane_id} #{client_pid}"));
         assert!(b.contains("range=user|rename"));
         assert!(b.contains("range=user|swap"));
         assert!(b.contains("MouseDrag1Border resize-pane -M"));
+        assert!(b.contains("set -gq new-layouts off"));
         for area in [
             "Border",
             "Pane",
