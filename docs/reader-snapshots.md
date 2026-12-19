@@ -5,8 +5,11 @@
 ## Rendered
 
 ~~~~text
- Codex CLI · ICC · 22:13 UTC                                            1/2  ×
+ Codex CLI · ICC · 18:04 UTC                                            1/2  ×
   Rendered   Snippets   Raw                                      Copy Markdown
+ ── Turn 1 · You ──────────────────────────────────────────────────────────────
+ O que mudou e como você validou?
+ Assistant
  Entrega
  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
@@ -35,9 +38,6 @@
  │     print("Validação")                                                     │
  ╰────────────────────────────────────────────────────────────────────────────╯
 
- ╭─ 2  ·  bash                                                            Copy
- │ printf '%s\n' '## texto literal'                                           │
- ╰────────────────────────────────────────────────────────────────────────────╯
 
   Refresh  Click link opens · c Copy · m Markdown · u URL · y Copy · o Open
  Esc Close · Tab · ↑↓ · PgUp/Dn · r Refresh
@@ -46,14 +46,14 @@
 ## Snippets
 
 ~~~~text
- Codex CLI · ICC · 22:13 UTC                                            2/2  ×
+ Codex CLI · ICC · 18:04 UTC                                            2/2  ×
   Rendered   Snippets   Raw                                                All
   1  python  # manter este comentário
   2  bash  printf '%s\n' '## texto literal'
+ ── Turn 1 ────────────────────────────────────────────────────────────────────
  ╭─ 2  ·  bash                                                            Copy
  │ printf '%s\n' '## texto literal'                                           │
  ╰────────────────────────────────────────────────────────────────────────────╯
-
 
 
 
@@ -87,8 +87,11 @@
 ## Raw
 
 ~~~~text
- Codex CLI · ICC · 22:13 UTC                                            2/2  ×
+ Codex CLI · ICC · 18:04 UTC                                            2/2  ×
   Rendered   Snippets   Raw                                      Copy Markdown
+ ── Turn 1 · You ──────────────────────────────────────────────────────────────
+ O que mudou e como você validou?
+ Assistant
  # Entrega
  ## Diagnóstico
  ### Correções realizadas
@@ -118,9 +121,47 @@
 
 
 
-
-
-
   Refresh  m Copy Markdown
  Esc Close · Tab · ↑↓ · PgUp/Dn · r Refresh
+~~~~
+
+## Snippets across turns
+
+~~~~text
+ ‹ Turn 3/3 › Codex CLI · ICC · 18:04 UTC                               1/1  ×
+  Rendered   Snippets   Raw                                                All
+ ── Turn 1 ────────────────────────────────────────────────────────────────────
+ ╭─ 1  ·  bash                                                            Copy
+ │ echo um                                                                    │
+ ╰────────────────────────────────────────────────────────────────────────────╯
+ ── Turn 2 ────────────────────────────────────────────────────────────────────
+ No code blocks in this response
+ ── Turn 3 ────────────────────────────────────────────────────────────────────
+ ╭─ 1  ·  bash                                                            Copy
+ │ echo tres                                                                  │
+ ╰────────────────────────────────────────────────────────────────────────────╯
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  Refresh  ← → Block · c Copy · a All
+ Esc Close · Tab · ↑↓ · [ ] Turn · Home/End · r Refresh
 ~~~~

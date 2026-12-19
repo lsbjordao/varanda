@@ -4,7 +4,7 @@
 
 Keep a server, tests and an interactive shell in one window. Name the panes, drag the dividers and switch projects without stopping your commands.
 
-Working with Codex CLI or Claude Code? You can [attach screenshots](#attachments) to a draft, [hear a chime](#agent-question-chime) when an agent asks a question, or [read a reply and copy a code block](#optional-reader-and-snippets) without leaving the terminal.
+Working with Codex CLI or Claude Code? You can [attach screenshots](#attachments) to a draft, [hear a chime](#agent-question-chime) when an agent asks a question, or [read a conversation and copy a code block](#optional-reader-and-snippets) without leaving the terminal.
 
 ![Example workspace showing the Server and Tests panes above a full-width Shell](docs/workspace.svg)
 
@@ -43,7 +43,7 @@ These parts are Varanda’s own code. They need no extra program beyond the requ
 | Workspaces | Picker, saved layouts, autosave, toolbar and menus, terminal IDs and separate Bash histories |
 | Agent question chime | Detects new questions in Codex and Claude panes and synthesizes the two-note sound in code. No sound file is shipped. Only the playback goes to an external player. |
 | Attachments | The GTK tray window, file chooser, drag and drop, screenshot capture from the clipboard and the private cache. GTK reads clipboard images directly on Wayland and X11, so no clipboard tool is needed. |
-| Reader and Snippets | Markdown rendering, code block extraction, syntax highlighting, the popup interface, the launch commands and the hook handler (`varanda snippets ingest`). Copying text and opening links use external programs. |
+| Reader and Snippets | Markdown rendering, code block extraction, syntax highlighting, the desktop window, the terminal fallback, launch commands and hook handler. Copying text and opening links use external programs. |
 
 ### External programs
 
@@ -52,12 +52,12 @@ These parts are Varanda’s own code. They need no extra program beyond the requ
 | `tmux` 3.4 or later | `tmux` | Panes, sessions, toolbar and popups | **Required** | Varanda cannot run |
 | `zenity` | `zenity` | Workspace, folder, rename and confirmation dialogs | **Required** | Varanda cannot run |
 | `bash` | `bash` | The shell in every Varanda terminal | **Required** | Varanda cannot run |
-| GTK 3.24 | `libgtk-3-dev` and `pkg-config` · `gtk3-devel` · `gtk3`. The runtime library comes with these build packages. | Attachment tray | **Required** to build and run | The build fails, or the binary does not start |
-| `timeout` | `coreutils` | Time limits on tmux queries and on chime playback | Chime, Reader and Snippets | The chime stays silent and the popups cannot query panes. It is part of every standard Linux install. |
+| GTK 3.24 | `libgtk-3-dev` and `pkg-config` · `gtk3-devel` · `gtk3`. The runtime library comes with these build packages. | Attachment tray and Reader window | **Required** to build and run | The build fails, or the binary does not start |
+| `timeout` | `coreutils` | Time limits on tmux queries and on chime playback | Chime, Reader and Snippets | The chime stays silent and Reader cannot query panes. It is part of every standard Linux install. |
 | `paplay`, `pw-play` or `aplay` | `pulseaudio-utils` · `pulseaudio-utils` · `libpulse`<br>`pipewire-bin` · `pipewire-utils` · `pipewire`<br>`alsa-utils` (all three) | Playing the chime. Varanda tries them in this order and stops at the first one that works. One is enough. | Chime | The chime stays silent. `varanda chime test` reports the error. |
 | `wl-copy` | `wl-clipboard` | **Copy** in Reader and Snippets on Wayland | Reader and Snippets | Copy shows “Install wl-copy or xclip.” The agent’s own `/copy` still works. |
 | `xclip` | `xclip` | **Copy** on X11, and the fallback on Wayland through XWayland | Reader and Snippets | Same as above. One of `wl-copy` or `xclip` is enough. |
-| `xdg-open` | `xdg-utils` | Opening links from Reader in your browser | Reader | Links cannot be opened from the popup |
+| `xdg-open` | `xdg-utils` | Opening links from Reader in your browser | Reader | Links cannot be opened from Reader |
 | Codex CLI or Claude Code | Installed separately, not through Varanda | The agent that runs in the pane | Chime, Reader and Snippets | Not needed for workspaces or Attachments |
 | Agent hooks | You merge them by hand into `~/.claude/settings.json` or `~/.codex/hooks.json` | Delivering replies to Reader and Snippets | Reader and Snippets | Reader keeps waiting. See [Reader setup](docs/reader.md). |
 
@@ -223,9 +223,11 @@ See [Attachments setup, privacy and compatibility tests](docs/attachments.md) fo
 
 ## Optional Reader and Snippets
 
-Reader opens the latest final assistant response in a tmux popup. Use **Rendered** for formatted Markdown, **Snippets** for code blocks and **Raw** for the original Markdown. Press **Tab** to switch views and **Esc** to close. The popup leaves the agent prompt alone.
+**F9** opens Reader in a separate desktop window. Click back in any terminal to keep working while Reader stays open. Drag an edge or corner to resize it. Close with **×**. Reader and Snippets share the last window size for that terminal.
 
-**Off by default.** Code and replies may contain secrets. Snippets keeps only fenced code. Reader keeps the full final response, including prose. Both use private runtime files with a 30-minute access limit. A clipboard manager may keep a copy longer. No background service is required.
+Reader opens the pane’s conversation at the latest turn. Scroll up for earlier questions and replies, or press **[** and **]** to jump between turns. Use **Rendered** for formatted Markdown, **Snippets** for code grouped by turn and **Raw** for original Markdown. Press **Tab** to switch views. New replies appear on **Refresh**. If GTK cannot reach a display, Varanda falls back to the tmux popup, where **Esc** closes it.
+
+**Off by default.** Prompts and replies may contain secrets. A Reader launch keeps submitted prompts and final replies received through hooks during that run. A Snippets-only launch keeps just fenced code and turn numbers. Neither imports old transcripts. The private runtime history expires after 30 minutes of inactivity and drops the oldest turns if the file would exceed 13 MiB. A clipboard manager may keep a copy longer. No background service is required.
 
 Read [setup, permissions and rollback](docs/reader.md) before enabling hooks. After setup, choose one launch command for a new local session in a Varanda pane.
 
@@ -236,7 +238,7 @@ varanda reader launch claude
 
 At an idle prompt, **Menu + → Start Codex with Reader** or **Start Claude with Reader** types `varanda reader launch codex` or `claude` into the active pane and runs it. Type the command yourself to add CLI arguments or to start a blocks-only run. Varanda adds `--no-daemon` to Codex in both cases.
 
-Reader and Snippets appear in **Menu +** only in a pane running a launched agent. **F9** opens the default view there. Once that agent exits and the pane is back at its own Bash prompt, the next **Menu +** clears the old run and offers the start items again. Both launch modes accept either CLI. Existing unwrapped sessions stay outside the integration. See the [three PTY snapshots](docs/reader-snapshots.md) and [validation report](docs/reader-validation.md) for current test coverage. End-to-end support for the installed CLIs remains experimental. Use the agent’s own `/copy` if a response is unavailable.
+Reader and Snippets appear in **Menu +** only in a pane running a launched agent. **F9** opens the default view there. Once that agent exits and the pane is back at its own Bash prompt, the next **Menu +** clears the old run and offers the start items again. Both launch modes accept either CLI. Existing unwrapped sessions stay outside the integration. See the [PTY snapshots](docs/reader-snapshots.md) and [validation report](docs/reader-validation.md) for current test coverage. End-to-end support for the installed CLIs remains experimental. Use the agent’s own `/copy` if a response is unavailable.
 
 ## Clear command history
 
@@ -264,9 +266,10 @@ Varanda uses a separate tmux server named `varanda` and one tmux window per work
 | Local path | Contents |
 | --- | --- |
 | `$XDG_CACHE_HOME/varanda/attachments/` | Private per-terminal trays and clipboard captures. Defaults to `~/.cache/varanda/attachments/` |
+| `~/.config/varanda/reader/<id>.size` | Desktop Reader width and height for each terminal |
 | `~/.config/varanda/chime` | Presence of this file enables the question chime |
 | `~/.config/varanda/theme`, `borders`, `border-color` | The chosen theme, divider style and divider colour. Absent means the default. |
-| `$XDG_RUNTIME_DIR/varanda-reader/` | Opted-in agent responses or code blocks with a 30-minute access limit |
+| `$XDG_RUNTIME_DIR/varanda-reader/` | Opted-in prompts and final replies or code blocks by turn. Access expires after 30 minutes of inactivity |
 | `~/.config/varanda/workspaces/` | Layouts, terminal names, IDs, focus, last programs and paths |
 | `~/.config/varanda/history/` | Plaintext Bash history per terminal |
 | `~/.config/varanda/clear.bash` | Bash integration for `varanda clear` |

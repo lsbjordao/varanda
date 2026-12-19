@@ -21,7 +21,7 @@ use store::Store;
 fn launch(provider: &str, full: bool, args: &[String]) -> Check<()> {
     let source = Provider::parse(provider).ok_or("Choose codex or claude.")?;
     let pane = Pane::here()?;
-    let state = State::new(
+    let mut state = State::new(
         source,
         full,
         fs::read_to_string("/proc/sys/kernel/random/uuid")
@@ -33,7 +33,7 @@ fn launch(provider: &str, full: bool, args: &[String]) -> Check<()> {
     {
         let store = Store::open(true)?;
         store.clean(false)?;
-        store.save(&pane, &state)?;
+        store.save(&pane, &mut state)?;
     }
     pane.mark(if full { "Reader" } else { "Snippets" })?;
     let mut cli = Command::new(provider);
@@ -97,7 +97,7 @@ fn ingest(name: &str) -> Check<()> {
         Err(reason) => s.notice(reason),
     }
     if revision != s.revision {
-        store.save(&pane, &s)?;
+        store.save(&pane, &mut s)?;
     }
     store.clean(false)
 }
@@ -125,6 +125,11 @@ impl Target {
             || Pane::resolve(p)?.key != self.pane.key
         {
             return Err(INVALID.into());
+        }
+        // A desktop window leaves the source terminal and other clients free.
+        // Keep the tmux interface for shells without a graphical display.
+        if gtk::init().is_ok() {
+            return ui::open(self.pane, full);
         }
         let mode = if full { "reader" } else { "snippets" };
         // tmux 3.4 accepts separate argv entries, avoiding a shell entirely.
@@ -164,7 +169,7 @@ fn status(pane: Check<Pane>) {
     match pane.and_then(|p| Store::open(false)?.get(&p)) {
         Ok(s) => {
             let mode = if s.full { "Reader" } else { "Snippets" };
-            let message = match &s.content {
+            let message = match &s.current.content {
                 Content::Message(m) => m.as_str(),
                 Content::Markdown(_) => "Final response received",
                 Content::Blocks(b) if b.is_empty() => "No code blocks in this response",
