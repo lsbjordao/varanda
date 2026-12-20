@@ -21,7 +21,8 @@ cat > "$tmp/bin/tmux" <<'STUB'
 #!/bin/bash
 case "$5" in
     list-sessions) echo 'Desk 1 0' ;;
-    set-environment) test "$7" = VARANDA_BIN && printf '%s' "$8" > "$HOME/bin" ;;
+    set-environment) printf '%s' "$8" > "$HOME/$7" ;;
+    run-shell) exit 0 ;;
     source-file) cat > "$HOME/bar" ;;
     attach-session) touch "$HOME/attached" ;;
     display-message) echo 'abcd,80x24,0,0,1' ;;
@@ -31,9 +32,12 @@ case "$5" in
 esac
 STUB
 chmod +x "$tmp/bin/"*
+"$APP" --init >/dev/null
+touch "$HOME/.config/varanda/chime"
 "$APP"
 test -e "$HOME/attached"
-test "$(cat "$HOME/bin")" = "$APP"
+test "$(cat "$HOME/VARANDA_BIN")" = "$APP"
+test "$(cat "$HOME/VARANDA_CHIME_BIN")" = "$APP"
 grep -Fq '"$VARANDA_BIN" menu' "$HOME/bar"
 test -s "$HOME/.config/varanda/workspaces/Desk.workspace"
 echo "The picker kept the original path across a binary replacement."

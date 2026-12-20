@@ -107,6 +107,9 @@ pub fn start() -> Result<()> {
     }
     // Launch from tmux so the monitor outlives the picker and detached clients.
     let bin = std::env::current_exe().map_err(err)?;
+    if !bin.is_file() {
+        return Err("Varanda was replaced. Reload it before starting the chime.".into());
+    }
     crate::cmd(&[
         "set-environment",
         "-g",

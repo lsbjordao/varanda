@@ -21,6 +21,7 @@ fn package(tool: &str, manager: usize) -> &'static str {
         "tmux" => ["tmux"; 4],
         "zenity" => ["zenity"; 4],
         "bash" => ["bash"; 4],
+        "git" => ["git"; 4],
         "timeout" => ["coreutils"; 4],
         "paplay" => [
             "pulseaudio-utils",
@@ -49,7 +50,7 @@ fn executable(p: &Path) -> bool {
 
 /// Same lookup `Command::new` performs for a bare name. Without PATH, libc
 /// falls back to its default search path, so do the same.
-fn find(name: &str) -> Option<PathBuf> {
+pub(crate) fn find(name: &str) -> Option<PathBuf> {
     let path = env::var_os("PATH").unwrap_or_else(|| "/bin:/usr/bin".into());
     env::split_paths(&path)
         .map(|dir| dir.join(name))
@@ -308,9 +309,27 @@ pub fn run(args: &[String]) -> crate::Result<()> {
         r.line(status, &format!("{cli} hooks"), &note);
     }
 
+    println!("\nAccess Git (optional)");
+    if !r.tool("git", "find the active terminal's repository", false) {
+        r.suggest.push("git");
+    }
+    let gitui = r.tool("gitui", "GitUI (see Access Git in README.md)", false);
+    let terminal = crate::project::terminal();
+    if let Some((path, _)) = &terminal {
+        r.line("ok", "terminal", &path.display().to_string());
+    } else {
+        r.line(
+            "missing",
+            "terminal",
+            "configure xdg-terminal-exec or install a supported terminal",
+        );
+    }
+
     println!();
     if r.suggest.is_empty() {
-        println!("Nothing to install.");
+        if gitui && terminal.is_some() {
+            println!("Nothing to install.");
+        }
     } else if let Some(i) = MANAGERS.iter().position(|(m, _)| find(m).is_some()) {
         let mut pkgs = Vec::new();
         for tool in &r.suggest {
@@ -372,7 +391,7 @@ mod tests {
     fn maps_every_tool_to_a_package() {
         for tool in [
             "tmux", "zenity", "bash", "timeout", "paplay", "pw-play", "aplay", "wl-copy", "xclip",
-            "xdg-open",
+            "xdg-open", "git",
         ] {
             for i in 0..MANAGERS.len() {
                 assert!(!package(tool, i).is_empty(), "{tool}");

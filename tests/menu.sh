@@ -58,6 +58,7 @@ cat > "$tmp/bin/zenity" <<'STUB'
 #!/bin/bash
 case "$1" in
     --list) echo "$ACTION" ;;
+    --error) printf '%s\n' "$@" > "$HOME/error" ;;
     --file-selection|--entry)
         for arg; do
             case "$arg" in
@@ -72,7 +73,11 @@ cat > "$tmp/bin/tmux" <<'STUB'
 #!/bin/bash
 case "$5" in
     display-message)
-        if [[ "$9" == '#{session_name}' ]]; then echo One; else echo abcd,80x24,0,0,1; fi ;;
+        case "$9" in
+            '#{session_name}') echo One ;;
+            '#{pane_current_path}') [[ "$8" == %1 ]] && echo "$PANE_DIR" ;;
+            *) echo abcd,80x24,0,0,1 ;;
+        esac ;;
     split-window) echo "$6" >> "$HOME/splits"; echo %4 ;;
     set-option) exit 0 ;;
     list-panes) printf 'aa\tShell\t1\tbash\t/\n' ;;
@@ -84,3 +89,42 @@ ACTION="New terminal on the right" "$bin" menu %1
 ACTION="New terminal below" "$bin" menu %1
 test "$(cat "$HOME/splits")" = $'-h\n-v'
 echo "Horizontal and vertical splits passed with restricted Zenity options."
+
+# GitUI must follow the selected pane even if tmux inherited another repo.
+repo="$tmp/Project café ' \$(touch wrong)"
+mkdir -p "$repo/src"
+git init -q "$repo"
+ln -s "$(command -v git)" "$tmp/bin/git"
+export PANE_DIR="$repo/src" TMUX=fake TMUX_PANE=%9 GIT_DIR="$tmp/other.git"
+export ACTION="Access Git (Ctrl+B then Shift+G)"
+if PATH="$tmp/bin" "$bin" menu %1; then exit 1; fi
+grep -q 'Install GitUI' "$tmp/error"
+cat > "$tmp/bin/gitui" <<'STUB'
+#!/bin/bash
+[[ -z ${TMUX-}${TMUX_PANE-}${GIT_DIR-} && $# == 2 && $1 == -d && $2 == "$PWD" ]] || exit 1
+printf '%s\n' "$PWD" > "$HOME/opened"
+STUB
+chmod +x "$tmp/bin/gitui"
+if PATH="$tmp/bin" "$bin" git %1; then exit 1; fi
+grep -q 'No supported terminal' "$tmp/error"
+cat > "$tmp/bin/x-terminal-emulator" <<'STUB'
+#!/bin/bash
+[[ $1 == -e ]] || exit 1
+shift
+exec "$@"
+STUB
+chmod +x "$tmp/bin/x-terminal-emulator"
+for mode in menu git; do
+    PATH="$tmp/bin" "$bin" "$mode" %1
+    for i in {1..100}; do
+        [[ -s "$tmp/opened" ]] && break
+        sleep 0.02
+    done
+    test "$(cat "$tmp/opened")" = "$repo"
+    rm "$tmp/opened"
+done
+if PANE_DIR="$tmp" PATH="$tmp/bin" "$bin" git %1; then exit 1; fi
+grep -q 'Cannot open a Git working tree' "$tmp/error"
+test ! -e "$tmp/opened"
+test ! -e "$repo/wrong"
+echo "Access Git uses the pane's repository and reports missing tools and non-repositories."

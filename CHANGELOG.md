@@ -10,7 +10,8 @@
 - Add **Minimize terminal**: hide a terminal while its program keeps running, then restore one or all from **▾ N minimized** on the toolbar or **Menu +**. The original layout returns with the last one. Minimized terminals are saved and reopen minimized.
 - Add **Menu + → Themes…**: pick a toolbar theme, a divider style and a divider colour with a live preview in a popup. Six themes, five divider styles and a curated set of high-contrast colours. Also available as `varanda themes` and `varanda borders`. The default look is unchanged.
 - Add a one-column padding at the left of every terminal on tmux 3.6 or later, so text no longer touches the divider. Older tmux keeps the previous look.
-- Group **Menu +** into **Workspace** and **Terminal** sections. The dialog title now names the workspace.
+- Group **Menu +** into **Workspace**, **Terminal** and **Project** sections. The dialog title now names the workspace.
+- Add **Project → Access Git** (**Ctrl+B** then **Shift+G**) to open GitUI in a separate terminal window for the active pane’s repository.
 - Use the tmux socket `varanda`. Existing sessions on `varanda-v2` remain on that server. See the [upgrade instructions](README.md#update-and-troubleshoot) before reopening saved workspaces.
 
 Building this version also requires GTK 3.24 development files and pkg-config.
