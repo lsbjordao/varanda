@@ -13,7 +13,7 @@ ln -s "$(command -v bash)" "$tmp/bin/bash"
 stub apt-get
 if out=$(run 2>&1); then echo "expected failure"; exit 1; fi
 grep -q 'MISSING  tmux' <<<"$out"
-grep -q 'missing  gitui' <<<"$out"
+grep -q 'missing  Git TUI .*gitui, lazygit or tig' <<<"$out"
 grep -q 'missing  terminal' <<<"$out"
 grep -q 'sudo apt install tmux zenity coreutils pulseaudio-utils xclip xdg-utils' <<<"$out"
 echo "Missing tools are reported with an apt command."
@@ -43,6 +43,15 @@ stub tmux 'echo "tmux 3.8a"'
 ! grep -q 'pane padding' <<<"$(run)" || exit 1
 stub tmux 'echo "tmux 3.4"'
 echo "A complete setup passes."
+
+# Any supported Git TUI is sufficient. List all installed choices.
+rm "$tmp/bin/gitui"
+stub lazygit
+stub tig
+out=$(run)
+grep -q 'ok       lazygit' <<<"$out"
+grep -q 'ok       tig ' <<<"$out"
+grep -q 'Nothing to install.' <<<"$out"
 
 # Optional gaps keep exit 0 but suggest packages; partial hooks are named.
 rm "$tmp/bin/aplay" "$tmp/bin/xclip"

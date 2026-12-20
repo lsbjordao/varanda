@@ -58,7 +58,7 @@ These parts are Varanda’s own code. They need no extra program beyond the requ
 | `wl-copy` | `wl-clipboard` | **Copy** in Reader and Snippets on Wayland | Reader and Snippets | Copy shows “Install wl-copy or xclip.” The agent’s own `/copy` still works. |
 | `xclip` | `xclip` | **Copy** on X11, and the fallback on Wayland through XWayland | Reader and Snippets | Same as above. One of `wl-copy` or `xclip` is enough. |
 | `xdg-open` | `xdg-utils` | Opening links from Reader in your browser | Reader | Links cannot be opened from Reader |
-| Git, [GitUI](https://github.com/gitui-org/gitui) and a terminal emulator | `git`, `gitui` and your desktop terminal. See [Access Git](#access-git). | Open the active pane’s repository in a separate window | Access Git | Varanda explains which tool is missing |
+| Git, a Git TUI and a terminal emulator | `git`, one of `gitui`, `lazygit` or `tig`, and your desktop terminal. See [Access Git](#access-git). | Open the active pane’s repository in a separate window | Access Git | Varanda explains which tool is missing |
 | Codex CLI or Claude Code | Installed separately, not through Varanda | The agent that runs in the pane | Chime, Reader and Snippets | Not needed for workspaces or Attachments |
 | Agent hooks | You merge them by hand into `~/.claude/settings.json` or `~/.codex/hooks.json` | Delivering replies to Reader and Snippets | Reader and Snippets | Reader keeps waiting. See [Reader setup](docs/reader.md). |
 
@@ -87,7 +87,7 @@ The command also:
 - Reports the display session (Wayland, X11 or none) and checks only the clipboard tools that session can use: `wl-copy` on Wayland, `xclip` on X11 and both under XWayland.
 - Shows whether the chime is on or off. Run `varanda chime test` to hear it through your audio output.
 - Checks Reader hooks only for agent CLIs on your PATH. It looks for `varanda snippets ingest` in the `SessionStart`, `UserPromptSubmit` and `Stop` events of `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR`). For Codex it looks in `~/.codex/hooks.json` (or `$CODEX_HOME`). It names any event that is still missing. When Codex has no `hooks.json`, it accepts an uncommented handler in `config.toml` but cannot check the events one by one.
-- Suggests an install command for known packages when it detects `apt`, `dnf`, `pacman` or `zypper`. GitUI and your choice of terminal are listed separately.
+- Suggests an install command for known packages when it detects `apt`, `dnf`, `pacman` or `zypper`. The installed Git interfaces and your terminal are listed separately.
 
 Missing optional tools never stop Varanda. Only the feature that needs them shows an error. The exit status is 0 unless a required program is missing.
 
@@ -138,7 +138,7 @@ A reboot ends the live processes. Saved layouts survive. The last recorded foreg
 | To do this | Use |
 | --- | --- |
 | Open terminal actions | **Menu +** or **F12** |
-| Open GitUI in a separate window | **Menu + → Project → Access Git** or **Ctrl+B** then **Shift+G** |
+| Open a Git interface in a separate window | **Menu + → Project → Access Git** or **Ctrl+B** then **Shift+G** |
 | Add files and screenshots to an agent draft | **📎 Attach** or **Menu + → Attach** while Codex or Claude runs in the active pane, or **Ctrl+B** then **a** |
 | Enable or mute the chime across workspaces | **Menu + → Sound for agent questions…** or **Mute agent questions** |
 | Start Codex or Claude with Reader in an idle terminal | **Menu + → Start Codex with Reader** or **Start Claude with Reader** |
@@ -160,13 +160,15 @@ Varanda saves after layout changes, renames, swaps, minimize and restore, divide
 
 ### Access Git
 
-Focus a pane in a Git working tree and choose **Menu + → Project → Access Git**, or press **Ctrl+B** then **Shift+G**. Varanda opens [GitUI](https://github.com/gitui-org/gitui) at the root of that repository, even when the pane is in a subdirectory. Each launch opens a separate terminal window for your desktop to arrange. The pane keeps running and the GitUI window stays open when you end the workspace.
+Focus a pane in a Git working tree and choose **Menu + → Project → Access Git**, or press **Ctrl+B** then **Shift+G**. Varanda checks your PATH for [GitUI](https://github.com/gitui-org/gitui), [Lazygit](https://github.com/jesseduffield/lazygit) and [Tig](https://jonas.github.io/tig/). If it finds one, it opens directly. If it finds several, choose one each time or select **Cancel** to return to your pane.
 
-Install Git and make sure `gitui` is on your PATH. If your distribution does not package GitUI, you can install it with Cargo.
+The selected interface opens at the repository root, even when the pane is in a subdirectory. Your desktop arranges the new terminal window. The pane keeps running and the separate window stays open when you end the workspace.
+
+Install Git and at least one supported interface. For example, you can install GitUI with Cargo.
 
 ```sh
 cargo install gitui --locked
-varanda extra-deps  # Check Git, GitUI and the terminal under Access Git
+varanda extra-deps  # Check Git, detected interfaces and the terminal under Access Git
 ```
 
 Varanda looks for `xdg-terminal-exec` or `x-terminal-emulator` first. It can also launch COSMIC Terminal, GNOME Terminal, Ptyxis, Konsole, Xfce Terminal, Kitty, Alacritty, foot or xterm directly.

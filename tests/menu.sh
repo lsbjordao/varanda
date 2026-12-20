@@ -57,7 +57,14 @@ echo "Workspace isolation and reopening after cancellation passed."
 cat > "$tmp/bin/zenity" <<'STUB'
 #!/bin/bash
 case "$1" in
-    --list) echo "$ACTION" ;;
+    --list)
+        if [[ $2 == --title="Access Git" ]]; then
+            printf '%s\n' "$@" > "$HOME/choices"
+            [[ -n ${CHOICE:-} ]] || exit 1
+            echo "$CHOICE"
+        else
+            echo "$ACTION"
+        fi ;;
     --error) printf '%s\n' "$@" > "$HOME/error" ;;
     --file-selection|--entry)
         for arg; do
@@ -90,7 +97,7 @@ ACTION="New terminal below" "$bin" menu %1
 test "$(cat "$HOME/splits")" = $'-h\n-v'
 echo "Horizontal and vertical splits passed with restricted Zenity options."
 
-# GitUI must follow the selected pane even if tmux inherited another repo.
+# Every Git TUI must follow the selected pane even if tmux inherited another repo.
 repo="$tmp/Project café ' \$(touch wrong)"
 mkdir -p "$repo/src"
 git init -q "$repo"
@@ -101,8 +108,8 @@ if PATH="$tmp/bin" "$bin" menu %1; then exit 1; fi
 grep -q 'Install GitUI' "$tmp/error"
 cat > "$tmp/bin/gitui" <<'STUB'
 #!/bin/bash
-[[ -z ${TMUX-}${TMUX_PANE-}${GIT_DIR-} && $# == 2 && $1 == -d && $2 == "$PWD" ]] || exit 1
-printf '%s\n' "$PWD" > "$HOME/opened"
+[[ -z ${TMUX-}${TMUX_PANE-}${GIT_DIR-} && $# == 2 && $2 == "$PWD" ]] || exit 1
+printf '%s %s %s\n' "${0##*/}" "$1" "$PWD" > "$HOME/opened"
 STUB
 chmod +x "$tmp/bin/gitui"
 if PATH="$tmp/bin" "$bin" git %1; then exit 1; fi
@@ -114,15 +121,32 @@ shift
 exec "$@"
 STUB
 chmod +x "$tmp/bin/x-terminal-emulator"
-for mode in menu git; do
-    PATH="$tmp/bin" "$bin" "$mode" %1
+check_launch() {
+    CHOICE="${3:-}" PATH="$tmp/bin" "$bin" "$1" %1
     for i in {1..100}; do
         [[ -s "$tmp/opened" ]] && break
         sleep 0.02
     done
-    test "$(cat "$tmp/opened")" = "$repo"
+    test "$(cat "$tmp/opened")" = "$2 $repo"
     rm "$tmp/opened"
+}
+for mode in menu git; do
+    check_launch "$mode" "gitui -d"
 done
+test ! -e "$tmp/choices"
+ln -s gitui "$tmp/bin/lazygit"
+check_launch menu "lazygit --path" Lazygit
+test "$(tail -2 "$tmp/choices")" = $'GitUI\nLazygit'
+! grep -qx Tig "$tmp/choices" || exit 1
+ln -s gitui "$tmp/bin/tig"
+check_launch git "tig -C" Tig
+test "$(tail -3 "$tmp/choices")" = $'GitUI\nLazygit\nTig'
+check_launch menu "gitui -d" GitUI
+# Cancel and unexpected dialog output must not launch anything.
+CHOICE="" PATH="$tmp/bin" "$bin" git %1
+CHOICE="/bin/sh" PATH="$tmp/bin" "$bin" menu %1
+test ! -e "$tmp/opened"
+echo "Menu and shortcut select installed Git TUIs and skip the picker for one option."
 if PANE_DIR="$tmp" PATH="$tmp/bin" "$bin" git %1; then exit 1; fi
 grep -q 'Cannot open a Git working tree' "$tmp/error"
 test ! -e "$tmp/opened"
