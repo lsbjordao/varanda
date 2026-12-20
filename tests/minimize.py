@@ -73,7 +73,9 @@ def layout():
 
 
 def status():
-    return tm("display-message", "-p", "-t", "=Desk:", "#{E:status-right}")
+    right = tm("display-message", "-p", "-t", "=Desk:", "#{E:status-right}")
+    assert "minimized" not in right, right
+    return tm("display-message", "-p", "-t", "=Desk:", "#{E:window-status-current-format}")
 
 
 def saved():
@@ -91,6 +93,8 @@ with tempfile.TemporaryDirectory() as tmp:
         "TERM": "xterm-256color",
         "SHELL": "/bin/bash",
     }
+    if os.environ.get("VARANDA_TEST_TMUX"):
+        (root / "tmux").symlink_to(Path(os.environ["VARANDA_TEST_TMUX"]).resolve(strict=True))
     (root / "zenity").write_text(ZENITY)
     (root / "zenity").chmod(0o700)
     sp.run([binary, "--init"], env=env, check=True, capture_output=True)
@@ -106,6 +110,33 @@ with tempfile.TemporaryDirectory() as tmp:
         # tmux, break-pane without a destination picks the latest session.
         tm("new-session", "-d", "-s", "Other", "-c", tmp)
         sp.run([binary, "--reload"], env=env, cwd=root, check=True)
+        # Test the actual menu with both layout encodings on newer tmux.
+        for modern in ("off", "on"):
+            tm("set-option", "-gq", "new-layouts", modern)
+            if modern == "on" and not tm("show-options", "-gqv", "new-layouts"):
+                continue
+            for count in (2, 3, 4, 5):
+                target = tm("new-session", "-d", "-s", "Grid", "-x", "160", "-y", "42", "-P", "-F", "#{pane_id}")
+                for _ in range(count - 1):
+                    tm("split-window", "-d", "-t", target)
+                    tm("select-layout", "-t", target, "tiled")
+                before = tm("list-panes", "-t", target, "-F", "#{pane_id}").split()
+                for i, pane in enumerate(before):
+                    tm("set-option", "-pt", pane, "@uid", f"grid{i}")
+                    tm("set-option", "-pt", pane, "@label", f"Grid{i}")
+                if modern == "on":
+                    assert tm("display-message", "-p", "-t", target, "#{window_layout}").startswith("{")
+                varanda("menu", target, answers=["Arrange in a grid by columns"])
+                rows = tm("list-panes", "-t", target, "-F", "#{pane_id} #{pane_left} #{pane_top}")
+                positions = {pane: (int(x), int(y)) for pane, x, y in
+                             (row.split() for row in rows.splitlines())}
+                expected = [before] if count == 2 else [before[::2], before[1::2]]
+                columns = sorted({xy[0] for xy in positions.values()})
+                assert [[p for p in sorted(positions, key=positions.get) if positions[p][0] == x]
+                        for x in columns] == expected, (count, modern, positions, before)
+                tm("kill-window", "-t", target)
+        tm("set-option", "-gq", "new-layouts", "off")
+        print("Column grids keep 2–5 panes in tiled reading order.")
         full, order = layout(), main_panes()
         pid = tm("display-message", "-p", "-t", b, "#{pane_pid}")
 
@@ -119,7 +150,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert main_panes() == [a, c] and hidden() == ["Logs"]
         assert tm("display-message", "-p", "-t", "=Other:", "#{session_windows}") == "1"
         assert tm("display-message", "-p", "-t", b, "#{pane_pid}") == pid, "process kept"
-        assert "▾ 1 minimized" in status(), status()
+        assert "3 panes" in status() and status().index("3 panes") < status().index("▾ 1 minimized"), status()
         assert any(r.startswith("id1\tLogs\t0\t") and r.endswith("\tmin") for r in saved()), saved()
         assert sum(1 for r in saved()[1:] if r.count("\t") == 4) == 2
         print("Minimize keeps the process, marks the toolbar and saves the terminal.")
@@ -130,7 +161,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert main_panes() == [a, c]
         # A window made with tmux's own keys is neither minimized nor saved.
         extra = tm("new-window", "-d", "-t", "=Desk:", "-P", "-F", "#{window_id}")
-        assert "▾ 1 minimized" in status(), status()
+        assert "3 panes" in status() and status().index("3 panes") < status().index("▾ 1 minimized"), status()
         varanda("autosave", a)
         assert sum(1 for r in saved()[1:] if r.count("\t") == 4) == 2, saved()
         tm("kill-window", "-t", extra)
@@ -145,6 +176,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
         varanda("menu", c, answers=["Minimize terminal"])
         assert main_panes() == [a] and hidden() == ["Logs", "Tests"]
+        assert "3 panes" in status() and "▾ 2 minimized" in status(), status()
         varanda("menu", a, answers=["CANCEL"])
         items = last_dialog()
         assert "Minimize terminal" not in items and "Restore minimized (2)…" in items, items

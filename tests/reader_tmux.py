@@ -190,13 +190,14 @@ with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as stack:
         items = (root / "menu").read_text().splitlines()
         assert "Start Codex with Reader" in items and "Start Claude with Reader" in items, items
         assert not any(i.startswith(("Reader", "Snippets")) for i in items), items
-        # Two sections; only the Action column is printed on a choice.
+        # Three sections, with only the Action column printed on a choice.
         rows = items[items.index("--cancel-label=Back") + 1 :]
         assert "--print-column=2" in items and "--hide-header" in items, items
         assert rows[:2] == ["Workspace", "Arrange side by side"], rows
         terminal = rows.index("Terminal")
         assert rows[terminal + 1] == "New terminal on the right", rows
-        assert all(r in ("", "Workspace", "Terminal") for r in rows[::2]), rows
+        assert [r for r in rows[::2] if r] == ["Workspace", "Terminal", "Project"], rows
+        assert rows[-2:] == ["Project", "Access Git (Ctrl+B then Shift+G)"], rows
         assert rows[terminal - 1] == "End workspace" and len(rows) % 2 == 0, rows
         assert tm("display-message", "-p", "-t", shell, "#{@varanda_reader}") == ""
         # A running launched agent keeps its Reader entries.

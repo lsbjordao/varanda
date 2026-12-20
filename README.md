@@ -58,10 +58,11 @@ These parts are Varanda’s own code. They need no extra program beyond the requ
 | `wl-copy` | `wl-clipboard` | **Copy** in Reader and Snippets on Wayland | Reader and Snippets | Copy shows “Install wl-copy or xclip.” The agent’s own `/copy` still works. |
 | `xclip` | `xclip` | **Copy** on X11, and the fallback on Wayland through XWayland | Reader and Snippets | Same as above. One of `wl-copy` or `xclip` is enough. |
 | `xdg-open` | `xdg-utils` | Opening links from Reader in your browser | Reader | Links cannot be opened from Reader |
+| Git, [GitUI](https://github.com/gitui-org/gitui) and a terminal emulator | `git`, `gitui` and your desktop terminal. See [Access Git](#access-git). | Open the active pane’s repository in a separate window | Access Git | Varanda explains which tool is missing |
 | Codex CLI or Claude Code | Installed separately, not through Varanda | The agent that runs in the pane | Chime, Reader and Snippets | Not needed for workspaces or Attachments |
 | Agent hooks | You merge them by hand into `~/.claude/settings.json` or `~/.codex/hooks.json` | Delivering replies to Reader and Snippets | Reader and Snippets | Reader keeps waiting. See [Reader setup](docs/reader.md). |
 
-On Ubuntu or Pop!_OS, this installs every optional tool at once:
+On Ubuntu or Pop!_OS, install the optional tools for the chime and Reader with the following command.
 
 ```bash
 sudo apt install pulseaudio-utils wl-clipboard xclip xdg-utils
@@ -86,7 +87,7 @@ The command also:
 - Reports the display session (Wayland, X11 or none) and checks only the clipboard tools that session can use: `wl-copy` on Wayland, `xclip` on X11 and both under XWayland.
 - Shows whether the chime is on or off. Run `varanda chime test` to hear it through your audio output.
 - Checks Reader hooks only for agent CLIs on your PATH. It looks for `varanda snippets ingest` in the `SessionStart`, `UserPromptSubmit` and `Stop` events of `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR`). For Codex it looks in `~/.codex/hooks.json` (or `$CODEX_HOME`). It names any event that is still missing. When Codex has no `hooks.json`, it accepts an uncommented handler in `config.toml` but cannot check the events one by one.
-- Ends with one install command for the missing packages when it detects `apt`, `dnf`, `pacman` or `zypper`. Review the command and run it yourself.
+- Suggests an install command for known packages when it detects `apt`, `dnf`, `pacman` or `zypper`. GitUI and your choice of terminal are listed separately.
 
 Missing optional tools never stop Varanda. Only the feature that needs them shows an error. The exit status is 0 unless a required program is missing.
 
@@ -137,6 +138,7 @@ A reboot ends the live processes. Saved layouts survive. The last recorded foreg
 | To do this | Use |
 | --- | --- |
 | Open terminal actions | **Menu +** or **F12** |
+| Open GitUI in a separate window | **Menu + → Project → Access Git** or **Ctrl+B** then **Shift+G** |
 | Add files and screenshots to an agent draft | **📎 Attach** or **Menu + → Attach** while Codex or Claude runs in the active pane, or **Ctrl+B** then **a** |
 | Enable or mute the chime across workspaces | **Menu + → Sound for agent questions…** or **Mute agent questions** |
 | Start Codex or Claude with Reader in an idle terminal | **Menu + → Start Codex with Reader** or **Start Claude with Reader** |
@@ -152,9 +154,22 @@ A reboot ends the live processes. Saved layouts survive. The last recorded foreg
 | Bring minimized terminals back | **▾ N minimized** on the toolbar, or **Menu + → Restore minimized (N)…** |
 | Change colours and dividers | **Menu + → Themes…** |
 
-**Menu +** groups its actions into **Workspace** and **Terminal** sections. The title shows the workspace name.
+**Menu +** groups its actions into **Workspace**, **Terminal** and **Project** sections. The title shows the workspace name.
 
 Varanda saves after layout changes, renames, swaps, minimize and restore, divider releases and returns to the picker. An abrupt exit may lose recent changes. Mouse pointer feedback depends on tmux and your terminal.
+
+### Access Git
+
+Focus a pane in a Git working tree and choose **Menu + → Project → Access Git**, or press **Ctrl+B** then **Shift+G**. Varanda opens [GitUI](https://github.com/gitui-org/gitui) at the root of that repository, even when the pane is in a subdirectory. Each launch opens a separate terminal window for your desktop to arrange. The pane keeps running and the GitUI window stays open when you end the workspace.
+
+Install Git and make sure `gitui` is on your PATH. If your distribution does not package GitUI, you can install it with Cargo.
+
+```sh
+cargo install gitui --locked
+varanda extra-deps  # Check Git, GitUI and the terminal under Access Git
+```
+
+Varanda looks for `xdg-terminal-exec` or `x-terminal-emulator` first. It can also launch COSMIC Terminal, GNOME Terminal, Ptyxis, Konsole, Xfce Terminal, Kitty, Alacritty, foot or xterm directly.
 
 ### Themes
 
@@ -288,7 +303,7 @@ git pull --ff-only
 cargo install --locked --path . --force
 ```
 
-Run `varanda --reload` to refresh the toolbar if the `varanda` server is already running. Otherwise, start `varanda` normally. An already open launcher keeps its original code until you quit the picker and run `varanda` again. This is especially important when updating from a build that reported an installation path error.
+Run `varanda --reload` to refresh the toolbar if the `varanda` server is already running. Otherwise, start `varanda` normally. After an upgrade, a running picker now asks the replacement executable to reload the toolbar and question chime. When upgrading from an older picker without this fix, detach, close that picker once and launch `varanda` again. The running workspaces stay open.
 
 - **Start Codex/Claude with Reader missing** — These items appear only at the pane’s own idle Bash prompt. They are hidden while any program runs there, including a Codex or Claude started without Reader. Exit that program first, or type `varanda reader launch claude` yourself. A nested shell, such as `bash` started inside the pane, also hides them.
 - **Attach missing** — It appears only while Codex or Claude runs in the active pane. After an update, run `varanda --reload` from a separate shell. This updates the running tmux toolbar without restarting your CLI. Narrow windows show **Attach** without the icon.

@@ -13,6 +13,8 @@ ln -s "$(command -v bash)" "$tmp/bin/bash"
 stub apt-get
 if out=$(run 2>&1); then echo "expected failure"; exit 1; fi
 grep -q 'MISSING  tmux' <<<"$out"
+grep -q 'missing  gitui' <<<"$out"
+grep -q 'missing  terminal' <<<"$out"
 grep -q 'sudo apt install tmux zenity coreutils pulseaudio-utils xclip xdg-utils' <<<"$out"
 echo "Missing tools are reported with an apt command."
 
@@ -27,13 +29,15 @@ echo "An old tmux is rejected."
 
 # Everything present, Claude hooks merged from the documented example.
 stub tmux 'echo "tmux 3.4"'
-for t in timeout aplay xclip xdg-open claude; do stub "$t"; done
+for t in timeout aplay xclip xdg-open claude git gitui x-terminal-emulator; do stub "$t"; done
 mkdir -p "$tmp/home/.claude"
 cp "$(dirname "$0")/../docs/reader/claude.json" "$tmp/home/.claude/settings.json"
 out=$(run)
 grep -q 'Nothing to install.' <<<"$out"
 grep -q 'missing  pane padding   needs tmux ≥ 3.6; found 3.4' <<<"$out"
 grep -q 'ok       claude hooks' <<<"$out"
+grep -q 'ok       gitui' <<<"$out"
+grep -q 'ok       terminal .*x-terminal-emulator' <<<"$out"
 grep -q 'skip     codex' <<<"$out"
 stub tmux 'echo "tmux 3.8a"'
 ! grep -q 'pane padding' <<<"$(run)" || exit 1

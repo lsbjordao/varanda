@@ -2,6 +2,7 @@ mod attachments;
 mod chime;
 mod deps;
 mod foreground;
+mod project;
 mod snippets;
 mod themes;
 use std::env;
@@ -75,6 +76,16 @@ fn configure(exe: &Path) -> Result<()> {
         .ok_or("The installation path must be valid UTF-8.")?;
     if !exe.is_file() {
         return Err("Varanda has moved. Reopen the launcher from its new location.".into());
+    }
+    // A picker may outlive a cargo install. Its embedded bar and its
+    // /proc/self/exe path are stale, so let the replacement configure tmux.
+    if env::current_exe().map_err(err)? != exe {
+        let status = Command::new(exe).arg("--reload").status().map_err(err)?;
+        return if status.success() {
+            Ok(())
+        } else {
+            Err("The updated Varanda could not reload the toolbar.".into())
+        };
     }
     cmd(&["set-environment", "-g", "VARANDA_BIN", bin])?;
     // Re-sourcing a tmux config leaves removed bindings behind. Only retire
@@ -540,11 +551,16 @@ fn column_grid(w: usize, h: usize, ids: &[&str]) -> Result<String> {
     Ok(format!("{},{body}", layout_checksum(&body)))
 }
 fn arrange_columns(p: &str) -> Result<()> {
-    let size = cmd(&["display-message", "-p", "-t", p, "#{window_layout}"])?;
+    // window_layout can be JSON or a classic checksum string on tmux 3.8.
+    let size = cmd(&[
+        "display-message",
+        "-p",
+        "-t",
+        p,
+        "#{window_width}x#{window_height}",
+    ])?;
     let (w, h) = size
-        .split(',')
-        .nth(1)
-        .and_then(|s| s.split_once('x'))
+        .split_once('x')
         .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
         .ok_or("Unexpected tmux layout.")?;
     let mut panes: Vec<String> = cmd(&["list-panes", "-t", p, "-F", "#{pane_id}"])?
@@ -556,6 +572,9 @@ fn arrange_columns(p: &str) -> Result<()> {
         .into_iter()
         .map(|i| panes[i].clone())
         .collect();
+    // Validate dimensions before moving any terminals.
+    let ids: Vec<&str> = want.iter().map(|s| &s[1..]).collect();
+    let layout = column_grid(w, h, &ids)?;
     // Keep each terminal where the tiled grid puts it.
     for (k, id) in want.iter().enumerate() {
         if panes[k] != *id {
@@ -564,8 +583,7 @@ fn arrange_columns(p: &str) -> Result<()> {
             panes.swap(k, j);
         }
     }
-    let ids: Vec<&str> = panes.iter().map(|s| &s[1..]).collect();
-    cmd(&["select-layout", "-t", p, &column_grid(w, h, &ids)?])?;
+    cmd(&["select-layout", "-t", p, &layout])?;
     Ok(())
 }
 
@@ -732,6 +750,7 @@ fn unhide_current(n: &str, p: &str) -> Result<()> {
 }
 
 const ATTACH: &str = "Attach (Ctrl+B then a)";
+const ACCESS_GIT: &str = "Access Git (Ctrl+B then Shift+G)";
 const CODEX: &str = "Start Codex with Reader";
 const CLAUDE: &str = "Start Claude with Reader";
 
@@ -794,6 +813,7 @@ fn menu(p: &str, mode: &str, client: Option<&str>) -> Result<()> {
         "rename" => return rename_terminal(&n, p),
         "swap" => return swap_terminal(&n, p),
         "restore" => return restore_dialog(&n, p),
+        "git" => return project::open_git(p),
         _ => {}
     }
     // Reader is optional. A missing client must not disable workspace controls.
@@ -870,7 +890,11 @@ fn menu(p: &str, mode: &str, client: Option<&str>) -> Result<()> {
         "--ok-label=Choose",
         "--cancel-label=Back",
     ];
-    for (section, actions) in [("Workspace", &workspace[..]), ("Terminal", &terminal[..])] {
+    for (section, actions) in [
+        ("Workspace", &workspace[..]),
+        ("Terminal", &terminal[..]),
+        ("Project", &[ACCESS_GIT][..]),
+    ] {
         for (i, action) in actions.iter().enumerate() {
             items.extend([if i == 0 { section } else { "" }, *action]);
         }
@@ -879,6 +903,7 @@ fn menu(p: &str, mode: &str, client: Option<&str>) -> Result<()> {
         return Ok(());
     };
     match action.as_str() {
+        ACCESS_GIT => return project::open_git(p),
         "Sound for agent questions…" => {
             if confirm("Play a short chime for questions and approval requests in all Varanda workspaces? Varanda checks the visible bottom lines of local Codex and Claude panes in memory. No text is saved.")? {
                 chime::set(true)?;
@@ -1219,7 +1244,12 @@ fn run() -> Result<()> {
         std::process::exit(1);
     }
     init()?;
-    if a.len() == 3 && matches!(a[1].as_str(), "menu" | "rename" | "swap" | "autosave" | "restore" | "unhide") {
+    if a.len() == 3
+        && matches!(
+            a[1].as_str(),
+            "menu" | "rename" | "swap" | "autosave" | "restore" | "unhide" | "git"
+        )
+    {
         return menu(&a[2], &a[1], None);
     }
     if a.len() == 4 && a[1] == "menu" {
@@ -1274,6 +1304,7 @@ mod tests {
             layout_checksum("262x58,0,0[262x26,0,0{72x26,0,0,0,189x26,73,0,1},262x31,0,27{130x31,0,27,2,131x31,131,27,4}]"),
             "16d5"
         );
+        assert_eq!(column_order(3), [vec![0, 2], vec![1]]);
         assert_eq!(column_order(4), [vec![0, 2], vec![1, 3]]);
         assert_eq!(column_order(5), [vec![0, 2, 4], vec![1, 3]]);
         assert_eq!(column_order(2), [vec![0, 1]]);
@@ -1315,6 +1346,7 @@ mod tests {
         assert!(b.contains("F12 run-shell"));
         assert!(b.contains("range=user|attach"));
         assert!(b.contains("bind-key -T prefix a run-shell"));
+        assert!(b.contains(r#"bind-key -T prefix G run-shell -b '"$VARANDA_BIN" git #{pane_id}'"#));
         assert!(!b.contains("bind -n F8") && !b.contains("bind -n C-S-a"));
         assert!(!b.contains("range=user|reader") && !b.contains("range=user|snippets"));
         assert!(b.contains("menu #{pane_id} #{client_pid}"));
