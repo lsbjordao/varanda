@@ -313,7 +313,17 @@ pub fn run(args: &[String]) -> crate::Result<()> {
     if !r.tool("git", "find the active terminal's repository", false) {
         r.suggest.push("git");
     }
-    let gitui = r.tool("gitui", "GitUI (see Access Git in README.md)", false);
+    let tuis = crate::project::installed_tuis();
+    if tuis.is_empty() {
+        r.line("missing", "Git TUI", "install gitui, lazygit or tig");
+    }
+    for (tui, path) in &tuis {
+        r.line(
+            "ok",
+            tui.command,
+            &format!("{} ({})", tui.name, path.display()),
+        );
+    }
     let terminal = crate::project::terminal();
     if let Some((path, _)) = &terminal {
         r.line("ok", "terminal", &path.display().to_string());
@@ -327,7 +337,7 @@ pub fn run(args: &[String]) -> crate::Result<()> {
 
     println!();
     if r.suggest.is_empty() {
-        if gitui && terminal.is_some() {
+        if !tuis.is_empty() && terminal.is_some() {
             println!("Nothing to install.");
         }
     } else if let Some(i) = MANAGERS.iter().position(|(m, _)| find(m).is_some()) {
