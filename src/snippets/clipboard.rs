@@ -94,13 +94,22 @@ pub fn copy(text: &str) -> Check<()> {
 }
 
 // Open an HTTP(S) link in the default browser. Only an explicit click or key
-// gets here; the opener runs detached so closing the popup cannot kill it.
+// gets here.
 pub fn open(url: &str) -> Check<()> {
     if !(url.starts_with("https://") || url.starts_with("http://"))
         || url.chars().any(|c| c.is_whitespace() || unsafe_char(c))
     {
         return Err("Only HTTP(S) links can be opened.");
     }
+    let mut child = launch(url.as_ref())?;
+    // Reap it without blocking the viewer.
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
+// Hand a link or an absolute path to the desktop's default program. It runs
+// detached, so closing the popup or window cannot kill it.
+pub fn launch(target: &std::ffi::OsStr) -> Check<std::process::Child> {
     let mut cmd = Command::new("xdg-open");
     // SAFETY: setsid is async-signal-safe and touches no Rust state.
     unsafe {
@@ -111,20 +120,16 @@ pub fn open(url: &str) -> Check<()> {
             Ok(())
         });
     }
-    let mut child = cmd
-        .arg(url)
+    cmd.arg(target)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| {
             if e.kind() == ErrorKind::NotFound {
-                "Install xdg-utils to open links."
+                "Install xdg-utils to open this."
             } else {
-                "Could not open the link."
+                "Could not start xdg-open."
             }
-        })?;
-    // Reap it without blocking the viewer.
-    std::thread::spawn(move || child.wait());
-    Ok(())
+        })
 }

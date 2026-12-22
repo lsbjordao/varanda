@@ -182,6 +182,8 @@ Click a folder to expand it and a file to read it. The file replaces the one in 
 | **Ctrl+W** | Close the tab |
 | **Ctrl+Page Up**, **Ctrl+Page Down** | Switch tabs |
 
+**↗** at the top right opens the current file in the program your desktop uses for that type, such as a PDF reader or a spreadsheet. **Open in default program** in the right-click menu does the same for any file, and opens a folder in your file manager. The program gets the saved file, without unsaved text. This needs `xdg-open`.
+
 The two buttons at the top left create an empty file or a folder inside the selected folder, or next to the selected file. Right-click a row for the same actions there, or the empty space below the tree for the project root. Varanda never overwrites an existing name.
 
 **F2** or **Rename or move…** changes the path of the selected item inside the project. End it with `/` to move into a folder. Open tabs follow, and an existing file is never replaced.
