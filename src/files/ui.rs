@@ -188,9 +188,8 @@ fn markdown_tag(mark: markdown::Mark, tag: &gtk::TextTag) {
         }
         Bar => {
             tag.set_property("family", "monospace");
-            tag.set_property("scale", 0.85);
+            tag.set_property("scale", BAR_SCALE);
             tag.set_property("paragraph-background", "#22344a");
-            tag.set_property("justification", gtk::Justification::Right);
             tag.set_property("left-margin", MARGIN + 14);
             tag.set_property("pixels-above-lines", 4);
             tag.set_property("pixels-below-lines", 4);
@@ -205,6 +204,7 @@ fn markdown_tag(mark: markdown::Mark, tag: &gtk::TextTag) {
 }
 
 const MARGIN: i32 = 28;
+const BAR_SCALE: f64 = 0.85;
 
 impl Markdown {
     fn new() -> Self {
@@ -218,6 +218,15 @@ impl Markdown {
         view.set_bottom_margin(32);
         view.set_pixels_below_lines(3);
         class(&view, "rendered");
+        view.connect_size_allocate(|view, _| {
+            // Not during the allocation itself, which this would restart.
+            let view = view.downgrade();
+            glib::idle_add_local_once(move || {
+                if let Some(view) = view.upgrade() {
+                    place_buttons(&view);
+                }
+            });
+        });
         Self {
             view,
             links: RefCell::default(),
@@ -284,6 +293,28 @@ impl Markdown {
                 }
             });
         }
+    }
+}
+
+/// Keep the copy buttons at the right edge, whatever the width.
+fn place_buttons(view: &gtk::TextView) {
+    let table = view.buffer().and_then(|b| b.tag_table());
+    let Some(bar) = table.and_then(|t| t.lookup("Bar")) else {
+        return;
+    };
+    let label = view.create_pango_layout(Some(markdown::COPY));
+    let look = pango::AttrList::new();
+    look.insert(pango::AttrString::new_family("monospace"));
+    look.insert(pango::AttrFloat::new_scale(BAR_SCALE));
+    label.set_attributes(Some(&look));
+    // One pixel to spare, or rounding could wrap the button.
+    let room = view.visible_rect().width() - (MARGIN + 14) - MARGIN;
+    let at = (room - label.pixel_size().0 - 1).max(1);
+    let old: Option<pango::TabArray> = bar.property("tabs");
+    if old.is_none_or(|t| t.tab(0).1 != at) {
+        let mut tabs = pango::TabArray::new(1, true);
+        tabs.set_tab(0, pango::TabAlign::Left, at);
+        bar.set_property("tabs", &tabs);
     }
 }
 
@@ -913,6 +944,7 @@ impl Ui {
                     |mark| format!("{mark:?}"),
                     markdown_tag,
                 );
+                place_buttons(&m.view);
                 m.links.replace(done.links);
                 m.copies.replace(done.copies);
                 m.anchors.replace(done.anchors);
@@ -2795,6 +2827,25 @@ mod tests {
             place.y() + place.height() / 2,
         );
         assert_eq!(m.hit((x.into(), y.into())).1, Some((at, code.clone())));
+        // The language at the left and the button at the right, in any width.
+        let window = m
+            .view
+            .toplevel()
+            .unwrap()
+            .downcast::<gtk::Window>()
+            .unwrap();
+        let (width, height) = window.size();
+        for change in [0, 180, 0] {
+            window.resize(width + change, height);
+            settle(400);
+            let spot = |at| m.view.iter_location(&buffer.iter_at_offset(at));
+            let (language, button) = (spot(at - 5), spot(at));
+            let last = spot(at + 7);
+            assert_eq!(window.size().0, width + change);
+            assert_eq!((language.x(), language.y()), (MARGIN + 14, button.y()));
+            let gap = m.view.visible_rect().width() - MARGIN - last.x() - last.width();
+            assert!((0..=3).contains(&gap), "{gap} at {change}");
+        }
         let before = text(&buffer);
         m.copy(at, &code);
         assert!(text(&buffer).contains(markdown::COPIED));
