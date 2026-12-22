@@ -1,9 +1,10 @@
 //! Project actions follow the selected pane, even when it is running an agent.
 use crate::{cmd, deps::find, Result};
 use std::{
-    os::unix::process::CommandExt,
+    ffi::OsStr,
+    os::unix::{ffi::OsStrExt, process::CommandExt},
     path::{absolute, Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Command, Output, Stdio},
 };
 
 pub struct GitTui {
@@ -83,17 +84,38 @@ pub fn terminal() -> Option<(PathBuf, &'static [&'static str])> {
         .find_map(|&(name, args)| find(name).map(|path| (path, args)))
 }
 
-pub fn open_git(pane: &str) -> Result<()> {
+fn directory(pane: &str) -> Result<String> {
     let dir = cmd(&["display-message", "-p", "-t", pane, "#{pane_current_path}"])?;
     if !Path::new(&dir).is_absolute() {
         return Err("Cannot read this terminal's working directory.".into());
     }
-    let repo = Command::new("git")
-        .args(["-C", &dir, "rev-parse", "--show-toplevel"])
+    Ok(dir)
+}
+
+fn toplevel(dir: &str) -> std::io::Result<Output> {
+    Command::new("git")
+        .args(["-C", dir, "rev-parse", "--show-toplevel"])
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
         .output()
-        .map_err(|e| format!("Cannot run Git. Check that git is on PATH.\n{e}"))?;
+}
+
+/// The pane's repository root, or its own directory outside a working tree.
+pub fn root(pane: &str) -> Result<PathBuf> {
+    let dir = directory(pane)?;
+    if let Ok(repo) = toplevel(&dir) {
+        if repo.status.success() {
+            let path = repo.stdout.strip_suffix(b"\n").unwrap_or(&repo.stdout);
+            return Ok(PathBuf::from(OsStr::from_bytes(path)));
+        }
+    }
+    Ok(dir.into())
+}
+
+pub fn open_git(pane: &str) -> Result<()> {
+    let dir = directory(pane)?;
+    let repo =
+        toplevel(&dir).map_err(|e| format!("Cannot run Git. Check that git is on PATH.\n{e}"))?;
     if !repo.status.success() {
         return Err(format!(
             "Cannot open a Git working tree from {dir}.\n{}",

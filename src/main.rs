@@ -1,6 +1,7 @@
 mod attachments;
 mod chime;
 mod deps;
+mod files;
 mod foreground;
 mod project;
 mod snippets;
@@ -750,6 +751,7 @@ fn unhide_current(n: &str, p: &str) -> Result<()> {
 }
 
 const ATTACH: &str = "Attach (Ctrl+B then a)";
+const FILES: &str = "Files (Ctrl+B then Shift+E)";
 const ACCESS_GIT: &str = "Access Git (Ctrl+B then Shift+G)";
 const CODEX: &str = "Start Codex with Reader";
 const CLAUDE: &str = "Start Claude with Reader";
@@ -814,6 +816,7 @@ fn menu(p: &str, mode: &str, client: Option<&str>) -> Result<()> {
         "swap" => return swap_terminal(&n, p),
         "restore" => return restore_dialog(&n, p),
         "git" => return project::open_git(p),
+        "files" => return files::open(p),
         _ => {}
     }
     // Reader is optional. A missing client must not disable workspace controls.
@@ -893,7 +896,7 @@ fn menu(p: &str, mode: &str, client: Option<&str>) -> Result<()> {
     for (section, actions) in [
         ("Workspace", &workspace[..]),
         ("Terminal", &terminal[..]),
-        ("Project", &[ACCESS_GIT][..]),
+        ("Project", &[FILES, ACCESS_GIT][..]),
     ] {
         for (i, action) in actions.iter().enumerate() {
             items.extend([if i == 0 { section } else { "" }, *action]);
@@ -903,6 +906,7 @@ fn menu(p: &str, mode: &str, client: Option<&str>) -> Result<()> {
         return Ok(());
     };
     match action.as_str() {
+        FILES => return files::open(p),
         ACCESS_GIT => return project::open_git(p),
         "Sound for agent questions…" => {
             if confirm("Play a short chime for questions and approval requests in all Varanda workspaces? Varanda checks the visible bottom lines of local Codex and Claude panes in memory. No text is saved.")? {
@@ -1224,6 +1228,9 @@ fn run() -> Result<()> {
     if a.get(1).map(String::as_str) == Some("attachments") {
         return attachments::run(&a[2..]);
     }
+    if a.len() == 3 && a[1] == "files-window" {
+        return files::window(Path::new(&a[2]));
+    }
     if matches!(a.get(1).map(String::as_str), Some("reader" | "snippets")) {
         if let Err(error) = snippets::run(&a[1..]) {
             eprintln!("Varanda: {error}");
@@ -1247,7 +1254,7 @@ fn run() -> Result<()> {
     if a.len() == 3
         && matches!(
             a[1].as_str(),
-            "menu" | "rename" | "swap" | "autosave" | "restore" | "unhide" | "git"
+            "menu" | "rename" | "swap" | "autosave" | "restore" | "unhide" | "git" | "files"
         )
     {
         return menu(&a[2], &a[1], None);

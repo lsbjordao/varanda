@@ -1,12 +1,12 @@
 pub(crate) mod binding;
-mod clipboard;
-mod document;
-mod extract;
+pub(crate) mod clipboard;
+pub(crate) mod document;
+pub(crate) mod extract;
 mod highlight;
-mod layout;
-mod state;
+pub(crate) mod layout;
+pub(crate) mod state;
 mod store;
-mod ui;
+pub(crate) mod ui;
 use binding::{Check, Pane, Process, INVALID};
 use state::{Content, Provider, State, MAX_EVENT};
 use std::{

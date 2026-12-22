@@ -15,4 +15,7 @@ serde_json = "1"
 unicode-width = "0.2"
 unicode-segmentation = "1"
 gtk = { version = "0.19", features = ["v3_24"] }
+syntect = { version = "5.3", default-features = false, features = ["parsing", "regex-fancy"] }
+similar = "2"
+two-face = { version = "0.5.3", default-features = false, features = ["syntect-fancy"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }

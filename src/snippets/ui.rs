@@ -1,4 +1,4 @@
-mod desktop;
+pub(crate) mod desktop;
 use super::{
     binding::{Check, Pane, INVALID},
     clipboard,

@@ -22,7 +22,7 @@ fn dimensions(text: &str) -> Option<(i32, i32)> {
     ((320..=16384).contains(&w) && (240..=16384).contains(&h)).then_some((w, h))
 }
 
-fn geometry(window: &gtk::ApplicationWindow, path: &Path) {
+pub(crate) fn geometry(window: &gtk::ApplicationWindow, path: &Path) {
     let (w, h) = fs::read_to_string(path)
         .ok()
         .and_then(|s| dimensions(&s))
