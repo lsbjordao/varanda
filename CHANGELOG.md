@@ -13,6 +13,7 @@
 - Group **Menu +** into **Workspace**, **Terminal** and **Project** sections. The dialog title now names the workspace.
 - Add **Project → Access Git** (**Ctrl+B** then **Shift+G**) to open the active pane’s repository in a separate terminal window. Choose among installed Git interfaces (GitUI, Lazygit and Tig). A single installed interface opens directly.
 - Add **Project → Explorer** (**Ctrl+B** then **Shift+E**): browse the active pane’s project in a separate desktop window, with a folder tree, tabs (right-click a file to open it in a new one), file type icons, rendered Markdown with a copy button on code blocks, a collapsible JSON tree, actions to create, rename, move or trash files and folders or open them in their default program, line numbers, syntax highlighting, search, simple editing and automatic reload. This binding replaces tmux’s own “spread panes evenly”.
+- Fix terminals trading places when a saved workspace with three or more of them was reopened.
 - Use the tmux socket `varanda`. Existing sessions on `varanda-v2` remain on that server. See the [upgrade instructions](README.md#update-and-troubleshoot) before reopening saved workspaces.
 
 Building this version also requires GTK 3.24 development files and pkg-config.
