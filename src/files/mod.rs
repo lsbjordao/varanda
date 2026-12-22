@@ -113,7 +113,9 @@ fn load(path: &Path) -> std::io::Result<(Stamp, Content)> {
 }
 
 fn decode(bytes: Vec<u8>) -> Content {
-    let binary = || Content::Notice("Binary file, so its contents are not shown.".into());
+    let binary = || {
+        Content::Notice("Binary file, so its contents are not shown.\nThe ↗ button opens it in its default program.".into())
+    };
     if bytes.contains(&0) {
         return binary();
     }

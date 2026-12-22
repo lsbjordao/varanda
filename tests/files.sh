@@ -8,7 +8,15 @@ cargo=${CARGO_HOME:-$HOME/.cargo} rustup=${RUSTUP_HOME:-$HOME/.rustup}
 export XDG_RUNTIME_DIR="$tmp/run" GDK_BACKEND=broadway
 export XDG_DATA_HOME="$tmp/data" GSETTINGS_BACKEND=memory NO_AT_BRIDGE=1
 export VARANDA_FILES_TEST="$tmp/project"
-mkdir -m 700 "$tmp/run" "$tmp/project"
+mkdir -m 700 "$tmp/run" "$tmp/project" "$tmp/bin"
+# Stands in for the desktop's opener, so no real program starts.
+cat > "$tmp/bin/xdg-open" <<EOF
+#!/bin/sh
+printf '%s\\n' "\$1" >> "$tmp/opened"
+case \$1 in */refused) exit 3 ;; esac
+EOF
+chmod +x "$tmp/bin/xdg-open"
+export PATH="$tmp/bin:$PATH"
 # One display for each part: broadwayd can abort when a busy client leaves.
 servers=()
 # Fresh ports, because one just used stays busy for a minute.

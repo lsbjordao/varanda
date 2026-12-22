@@ -372,6 +372,8 @@ struct Ui {
     search: gtk::SearchBar,
     entry: gtk::SearchEntry,
     menu: gtk::Menu,
+    /// Opens the current tab in the default program.
+    external: gtk::Button,
     modes: gtk::Box,
     viewer: gtk::RadioButton,
     editor: gtk::RadioButton,
@@ -724,6 +726,7 @@ impl Ui {
         let Some(tab) = self.current() else {
             self.status.set_text(&shown(&self.root));
             self.modes.hide();
+            self.external.hide();
             return;
         };
         let full = tab.path();
@@ -731,6 +734,7 @@ impl Ui {
         let mut parts = vec![shown(path)];
         let refused = tab.refused.borrow();
         self.modes.set_visible(tab.has_content());
+        self.external.show();
         self.editor.set_sensitive(!tab.latin1.get());
         if tab.source.get() {
             self.editor.set_active(true);
@@ -994,6 +998,44 @@ impl Ui {
             self.status
                 .set_text(&format!("{reason}: {}", shown(Path::new(link))));
         }
+    }
+
+    /// Show a passing message, then the file's own status again.
+    fn tell(self: &Rc<Self>, message: &str) {
+        self.status.set_text(message);
+        let (ui, message) = (Rc::downgrade(self), message.to_string());
+        glib::timeout_add_local_once(Duration::from_secs(4), move || {
+            if let Some(ui) = ui.upgrade().filter(|ui| ui.status.text() == message) {
+                ui.update_status();
+            }
+        });
+    }
+
+    /// Hand a file or folder to the program the desktop uses for its type.
+    fn open_outside(self: &Rc<Self>, path: &Path) {
+        let name = shown(Path::new(path.file_name().unwrap_or_default()));
+        let mut child = match clipboard::launch(path.as_os_str()) {
+            Ok(child) => child,
+            Err(reason) => return self.tell(reason),
+        };
+        let unsaved = self
+            .tabs_in(path)
+            .iter()
+            .any(|t| t.path() == path && t.modified());
+        self.tell(&if unsaved {
+            format!("Opening the saved version of {name}, without your unsaved text")
+        } else {
+            format!("Opening {name} in its default program")
+        });
+        // The opener may live as long as the program, so wait elsewhere.
+        let ui = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let done = gio::spawn_blocking(move || child.wait()).await;
+            let opened = matches!(done, Ok(Ok(status)) if status.success());
+            if let Some(ui) = ui.upgrade().filter(|_| !opened) {
+                ui.tell(&format!("No program could open {name}"));
+            }
+        });
     }
 
     /// Ask before losing or overwriting text. Returns the chosen button.
@@ -1917,6 +1959,11 @@ fn build(app: &gtk::Application, root: &Path) -> Rc<Ui> {
     }
     modes.set_no_show_all(true);
     bar.pack_end(&modes);
+    let external = gtk::Button::with_label("↗");
+    external.set_tooltip_text(Some("Open this file in its default program"));
+    external.set_focus_on_click(false);
+    external.set_no_show_all(true);
+    bar.pack_end(&external);
     window.set_titlebar(Some(&bar));
     geometry(&window, &crate::base().join("files.size"));
 
@@ -1981,6 +2028,7 @@ fn build(app: &gtk::Application, root: &Path) -> Rc<Ui> {
         search,
         entry,
         menu: gtk::Menu::new(),
+        external,
         modes,
         viewer,
         editor,
@@ -2029,6 +2077,13 @@ fn build(app: &gtk::Application, root: &Path) -> Rc<Ui> {
             ui.set_mode(editor.is_active());
         }
     });
+    let u = Rc::downgrade(&ui);
+    ui.external.connect_clicked(move |_| {
+        let Some(ui) = u.upgrade() else { return };
+        if let Some(tab) = ui.current() {
+            ui.open_outside(&tab.path());
+        }
+    });
     for (label, new_tab) in [("Open", false), ("Open in new tab", true)] {
         let item = gtk::MenuItem::with_label(label);
         let u = Rc::downgrade(&ui);
@@ -2072,6 +2127,15 @@ fn build(app: &gtk::Application, root: &Path) -> Rc<Ui> {
         }
     });
     // After the four items above come those that need a selected row.
+    let outside = gtk::MenuItem::with_label("Open in default program");
+    let u = Rc::downgrade(&ui);
+    outside.connect_activate(move |_| {
+        let Some(ui) = u.upgrade() else { return };
+        if let Some((path, _)) = ui.selected() {
+            ui.open_outside(&path);
+        }
+    });
+    ui.menu.append(&outside);
     ui.menu.append(&rename);
     let delete = gtk::MenuItem::with_label("Move to trash…");
     let u = Rc::downgrade(&ui);
@@ -2464,6 +2528,37 @@ mod tests {
         ui.close(&link);
         fs::remove_dir_all(root.join("one")).unwrap();
         fs::remove_dir_all(root.join("two")).unwrap();
+        ui.notebook
+            .set_current_page(ui.notebook.page_num(&before.page));
+
+        // The default program gets the path itself. Failures are reported.
+        let odd = root.join("a b $(x)%20.pdf");
+        fs::write(&odd, b"%PDF\0").unwrap();
+        ui.open(&odd, true);
+        let pdf = ui.current().unwrap();
+        assert!(ui.external.is_visible() && !ui.modes.is_visible());
+        ui.external.clicked();
+        assert!(ui.status.text().contains("default program"));
+        settle(500);
+        let log = root.parent().unwrap().join("opened");
+        assert_eq!(
+            fs::read_to_string(&log).unwrap(),
+            format!("{}\n", shown(&odd))
+        );
+        ui.close(&pdf);
+        fs::remove_file(&odd).unwrap();
+        ui.poll();
+        ui.show_in_tree(&root.join("src"));
+        let item = ui.menu.children()[4].clone();
+        item.downcast::<gtk::MenuItem>().unwrap().activate();
+        settle(500);
+        let last = fs::read_to_string(&log).unwrap();
+        assert_eq!(last.lines().last(), Some(shown(&root.join("src")).as_str()));
+        ui.open_outside(&root.join("refused"));
+        settle(500);
+        assert_eq!(ui.status.text(), "No program could open refused");
+        settle(4000);
+        assert!(!ui.status.text().contains("refused"), "messages pass");
         ui.notebook
             .set_current_page(ui.notebook.page_num(&before.page));
 
