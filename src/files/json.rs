@@ -81,6 +81,12 @@ impl Parser<'_> {
                     if !next.is_some_and(|c| b"\"\\/bfnrtu".contains(c)) {
                         return Err("invalid escape in a string");
                     }
+                    if next == Some(&b'u') {
+                        let hex = self.source.as_bytes().get(self.at + 2..self.at + 6);
+                        if !hex.is_some_and(|h| h.iter().all(u8::is_ascii_hexdigit)) {
+                            return Err("invalid escape in a string");
+                        }
+                    }
                     self.at += 2;
                 }
                 0..=0x1f => return Err("line break or control character in a string"),
@@ -392,6 +398,8 @@ mod tests {
             ("{a: 1}", 1, "quoted key"),
             ("\"a\nb\"", 1, "line break"),
             ("\"\\é\"", 1, "escape"),
+            ("\"\\uZZZZ\"", 1, "escape"),
+            ("[1,\n\"\\u12\"]", 2, "escape"),
             ("\"abc", 1, "unterminated"),
             ("{} é", 1, "after the end"),
             ("/*/ 1", 1, "unterminated comment"),
