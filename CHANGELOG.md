@@ -8,7 +8,7 @@
 - Add `varanda extra-deps` to report the external programs and agent hooks each feature needs, with an install command for the missing packages. Varanda still never installs packages itself.
 - Fix **Menu +** hiding **Start Codex/Claude with Reader** after a Reader run ended in that pane. The pane kept the old run’s mark, so the menu still showed Reader and Snippets.
 - Add **Minimize terminal**: hide a terminal while its program keeps running, then restore one or all from **▾ N minimized** on the toolbar or **Menu +**. The original layout returns with the last one. Minimized terminals are saved and reopen minimized.
-- Add **Menu + → Themes…**: pick a toolbar theme, a divider style and a divider colour with a live preview in a popup. Six themes, five divider styles and a curated set of high-contrast colours. Also available as `varanda themes` and `varanda borders`. The default look is unchanged.
+- Add **Menu + → Themes…**: pick a toolbar theme, a divider style and a divider colour with a live preview in a popup. Eight themes, five divider styles and a curated set of high-contrast colours. Also available as `varanda themes` and `varanda borders`. The default look is unchanged.
 - Add a one-column padding at the left of every terminal on tmux 3.6 or later, so text no longer touches the divider. Older tmux keeps the previous look.
 - Group **Menu +** into **Workspace**, **Terminal** and **Project** sections. The dialog title now names the workspace.
 - Add **Project → Access Git** (**Ctrl+B** then **Shift+G**) to open the active pane’s repository in a separate terminal window. Choose among installed Git interfaces (GitUI, Lazygit and Tig). A single installed interface opens directly.

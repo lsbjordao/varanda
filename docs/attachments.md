@@ -4,6 +4,8 @@ Focus the pane containing your draft. Click **📎 Attach** next to **Menu +**, 
 
 The window uses GTK 3.24 on Linux. Install the build dependencies listed in the [README](../README.md#install), rebuild and use `varanda --reload` for an existing Varanda server. No agent wrapper, hook, API key, SDK or clipboard utility is required for Attach. The server must have access to the desktop display.
 
+![Attachments tray with two pasted screenshots and a JSON file, ready to paste into a Claude Code prompt](images/attachments.png)
+
 ## Using a tray
 
 1. Place the cursor in the original prompt. Open Attach and check the terminal name and detected application.
