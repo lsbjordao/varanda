@@ -188,14 +188,15 @@ pub fn render(source: &str, columns: usize) -> Option<Rendered> {
                 let block = doc.blocks.get(i)?;
                 out.gap();
                 let bar = out.at;
+                if block.language != "text" {
+                    out.push(&block.language, &[Mark::Dim]);
+                    out.push("  ", &[]);
+                }
+                let button = out.at;
                 out.push(COPY, &[Mark::Button]);
                 // Without the last line break, a shell does not run the paste.
                 let body = block.body.strip_suffix('\n').unwrap_or(&block.body);
-                out.copies.push((bar, out.at, body.into()));
-                if block.language != "text" {
-                    out.push("  ", &[]);
-                    out.push(&block.language, &[Mark::Dim]);
-                }
+                out.copies.push((button, out.at, body.into()));
                 out.push("\n", &[]);
                 out.marks.push((bar, out.at, Mark::Bar));
                 let start = out.at;
@@ -577,7 +578,7 @@ mod tests {
             images("wow![1] see [docs](x.md)"),
             "wow![1] see [docs](x.md)"
         );
-        assert!(text("---\r\ntitle: x\r\n---\r\nhi").contains("yaml\ntitle: x\n"));
+        assert!(text("---\r\ntitle: x\r\n---\r\nhi").contains("title: x\n"));
         let r = render("| a |\n|---|\n| **[y](z.md)** [`f`](x.md) |\n", 80).unwrap();
         assert!(r.text.contains("│ y f │"), "{}", r.text);
         assert_eq!(r.links.len(), 2);
