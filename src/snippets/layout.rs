@@ -80,7 +80,7 @@ pub struct Layout {
     prompt: Vec<(u32, u32)>,
     agent: bool,
 }
-/// A bordered table wrapped to `w` columns, for the Files window.
+/// A bordered table wrapped to `w` columns, for the Explorer window.
 pub fn table_rows(table: &[Vec<Line>], aligns: &[Align], w: usize) -> Vec<Line> {
     let mut layout = Layout::default();
     layout.table(table, aligns, w);

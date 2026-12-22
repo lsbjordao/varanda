@@ -199,7 +199,7 @@ with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as stack:
         assert [r for r in rows[::2] if r] == ["Workspace", "Terminal", "Project"], rows
         assert rows[-4:] == [
             "Project",
-            "Files (Ctrl+B then Shift+E)",
+            "Explorer (Ctrl+B then Shift+E)",
             "",
             "Access Git (Ctrl+B then Shift+G)",
         ], rows

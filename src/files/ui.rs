@@ -497,6 +497,12 @@ impl Tab {
         self.view.buffer().expect("text views own a buffer")
     }
 
+    /// Whether Viewer and Editor differ: there is a rendered form, and the
+    /// text can be edited.
+    fn has_modes(&self) -> bool {
+        (self.markdown.is_some() || self.json.is_some()) && self.has_content() && !self.latin1.get()
+    }
+
     fn is_text(&self) -> bool {
         self.page.visible_child_name().as_deref() == Some("text")
     }
@@ -689,8 +695,10 @@ impl Tab {
 
     /// Pick source or rendered for a file that holds text.
     fn show_text(&self) {
+        // Files without a rendered form are always open for typing.
+        let rich = self.markdown.is_some() || self.json.is_some();
         self.view
-            .set_editable(self.source.get() && !self.latin1.get());
+            .set_editable((self.source.get() || !rich) && !self.latin1.get());
         let plain = self.source.get() || self.refused.borrow().is_some();
         self.page.set_visible_child_name(if plain {
             "text"
@@ -733,9 +741,8 @@ impl Ui {
         let path = full.strip_prefix(&self.root).unwrap_or(&full);
         let mut parts = vec![shown(path)];
         let refused = tab.refused.borrow();
-        self.modes.set_visible(tab.has_content());
+        self.modes.set_visible(tab.has_modes());
         self.external.show();
-        self.editor.set_sensitive(!tab.latin1.get());
         if tab.source.get() {
             self.editor.set_active(true);
         } else {
@@ -947,11 +954,10 @@ impl Ui {
         });
     }
 
-    /// Viewer shows Markdown and JSON rendered and other files read-only.
-    /// Editor shows the text of any file, ready to type.
+    /// Viewer shows Markdown and JSON rendered. Editor shows their text.
     fn set_mode(self: &Rc<Self>, edit: bool) {
         let Some(tab) = self.current() else { return };
-        if tab.source.get() == edit || !tab.has_content() || (edit && tab.latin1.get()) {
+        if tab.source.get() == edit || !tab.has_modes() {
             return;
         }
         tab.source.set(edit);
@@ -1933,7 +1939,7 @@ impl Ui {
 fn build(app: &gtk::Application, root: &Path) -> Rc<Ui> {
     let name = shown(Path::new(root.file_name().unwrap_or(root.as_os_str())));
     let window = gtk::ApplicationWindow::new(app);
-    let title = format!("Varanda · Files · {name}");
+    let title = format!("Varanda · Explorer · {name}");
     window.set_title(&title);
     let bar = gtk::HeaderBar::new();
     bar.set_title(Some(&title));
@@ -1945,10 +1951,7 @@ fn build(app: &gtk::Application, root: &Path) -> Rc<Ui> {
     let viewer = gtk::RadioButton::with_label("Viewer");
     let editor = gtk::RadioButton::with_label_from_widget(&viewer, "Editor");
     for (button, tip) in [
-        (
-            &viewer,
-            "Read only, with Markdown and JSON rendered (Ctrl+E)",
-        ),
+        (&viewer, "Read the rendered file (Ctrl+E)"),
         (&editor, "Edit the text (Ctrl+E)"),
     ] {
         button.set_mode(false);
@@ -2253,7 +2256,7 @@ pub fn window(root: &Path) -> Result<()> {
     if app.run_with_args(&["varanda"]) == glib::ExitCode::SUCCESS {
         Ok(())
     } else {
-        Err("Unable to open the Files window.".into())
+        Err("Unable to open the Explorer window.".into())
     }
 }
 
@@ -2358,11 +2361,11 @@ mod tests {
         assert_eq!(rows(&ui, Some(&src)), ["a", "b"]);
         let tab = ui.current().unwrap();
         assert_eq!(text(&tab.buffer()), body);
-        assert!(!tab.view.is_editable() && !tab.modified());
-        flip(&ui);
-        assert!(tab.view.is_editable() && tab.is_text());
-        flip(&ui);
-        assert!(!tab.view.is_editable());
+        // Plain text has nothing to render: no modes, ready to type.
+        assert!(tab.view.is_editable() && !tab.modified());
+        assert!(!ui.modes.is_visible() && ui.external.is_visible());
+        ui.set_mode(true);
+        assert!(!tab.source.get());
         settle(1500);
         assert_eq!(*tab.language.borrow(), "Rust");
         assert!(!tab.buffer().iter_at_offset(0).tags().is_empty());

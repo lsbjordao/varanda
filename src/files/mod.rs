@@ -45,7 +45,7 @@ pub fn open(pane: &str) -> Result<()> {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|e| format!("Could not open the Files window: {e}"))?;
+        .map_err(|e| format!("Could not open the Explorer window: {e}"))?;
     Ok(())
 }
 
