@@ -190,8 +190,9 @@ pub fn render(source: &str, columns: usize) -> Option<Rendered> {
                 let bar = out.at;
                 if block.language != "text" {
                     out.push(&block.language, &[Mark::Dim]);
-                    out.push("  ", &[]);
                 }
+                // The view keeps this tab stop at the right edge.
+                out.push("\t", &[]);
                 let button = out.at;
                 out.push(COPY, &[Mark::Button]);
                 // Without the last line break, a shell does not run the paste.
