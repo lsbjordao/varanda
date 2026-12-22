@@ -70,6 +70,7 @@ struct Tab {
 struct Markdown {
     view: gtk::TextView,
     links: RefCell<Vec<(i32, i32, String)>>,
+    copies: RefCell<Vec<(i32, i32, String)>>,
     anchors: RefCell<Vec<(String, i32)>>,
     tables: Cell<bool>,
     /// Width of the last layout requested. Tables follow the window.
@@ -185,6 +186,18 @@ fn markdown_tag(mark: markdown::Mark, tag: &gtk::TextTag) {
             tag.set_property("family", "monospace");
             tag.set_property("pixels-below-lines", 0);
         }
+        Bar => {
+            tag.set_property("family", "monospace");
+            tag.set_property("scale", 0.85);
+            tag.set_property("paragraph-background", "#22344a");
+            tag.set_property("left-margin", MARGIN + 14);
+            tag.set_property("pixels-above-lines", 4);
+            tag.set_property("pixels-below-lines", 4);
+        }
+        Button => {
+            tag.set_background(Some("#405e79"));
+            color(tag, 0xffffff, false);
+        }
         Gap => tag.set_property("scale", 0.5),
         Color(rgb, italic) => color(tag, rgb, italic),
     }
@@ -207,6 +220,7 @@ impl Markdown {
         Self {
             view,
             links: RefCell::default(),
+            copies: RefCell::default(),
             anchors: RefCell::default(),
             tables: Cell::new(false),
             columns: Cell::new(0),
@@ -214,14 +228,37 @@ impl Markdown {
         }
     }
 
-    fn link_at(&self, (x, y): (f64, f64)) -> Option<String> {
+    /// The link and the copy button at a point, if any.
+    fn hit(&self, point: (f64, f64)) -> (Option<String>, Option<(i32, String)>) {
+        let Some(at) = self.offset_at(point) else {
+            return (None, None);
+        };
+        let on = |l: &&(i32, i32, String)| (l.0..l.1).contains(&at);
+        let link = self.links.borrow().iter().find(on).map(|l| l.2.clone());
+        let copies = self.copies.borrow();
+        (link, copies.iter().find(on).map(|c| (c.0, c.2.clone())))
+    }
+
+    fn copy(&self, at: i32, code: &str) {
+        gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD).set_text(code);
+        self.label(at, markdown::COPY, markdown::COPIED);
+        let view = self.view.downgrade();
+        glib::timeout_add_local_once(Duration::from_millis(1500), move || {
+            if let Some(view) = view.upgrade() {
+                relabel(&view, at, markdown::COPIED, markdown::COPY);
+            }
+        });
+    }
+
+    fn label(&self, at: i32, old: &str, new: &str) {
+        relabel(&self.view, at, old, new);
+    }
+
+    fn offset_at(&self, (x, y): (f64, f64)) -> Option<i32> {
         let (x, y) =
             self.view
                 .window_to_buffer_coords(gtk::TextWindowType::Text, x as i32, y as i32);
-        let at = self.view.iter_at_position(x, y)?.0.offset();
-        let links = self.links.borrow();
-        let hit = links.iter().find(|l| (l.0..l.1).contains(&at))?;
-        Some(hit.2.clone())
+        Some(self.view.iter_at_position(x, y)?.0.offset())
     }
 
     fn show_goal(&self) {
@@ -246,6 +283,26 @@ impl Markdown {
                 }
             });
         }
+    }
+}
+
+/// Swap a button's label for one of the same length. Does nothing when the
+/// text there changed meanwhile.
+fn relabel(view: &gtk::TextView, at: i32, old: &str, new: &str) {
+    let Some(buffer) = view.buffer() else { return };
+    let end = at + old.chars().count() as i32;
+    let (from, to) = (buffer.iter_at_offset(at), buffer.iter_at_offset(end));
+    if buffer.text(&from, &to, true).as_deref() != Some(old) {
+        return;
+    }
+    let tags = from.tags();
+    buffer.delete(
+        &mut buffer.iter_at_offset(at),
+        &mut buffer.iter_at_offset(end),
+    );
+    buffer.insert(&mut buffer.iter_at_offset(at), new);
+    for tag in &tags {
+        buffer.apply_tag(tag, &buffer.iter_at_offset(at), &buffer.iter_at_offset(end));
     }
 }
 
@@ -845,6 +902,7 @@ impl Ui {
                     markdown_tag,
                 );
                 m.links.replace(done.links);
+                m.copies.replace(done.copies);
                 m.anchors.replace(done.anchors);
                 m.tables.set(done.tables);
                 m.show_goal();
@@ -1136,8 +1194,14 @@ impl Ui {
         m.view.connect_button_release_event(move |view, event| {
             let selecting = view.buffer().is_some_and(|b| b.has_selection());
             if let (1, false, Some(tab)) = (event.button(), selecting, t.upgrade()) {
-                let markdown = tab.markdown.as_ref();
-                if let Some(link) = markdown.and_then(|m| m.link_at(event.position())) {
+                let Some(m) = &tab.markdown else {
+                    return glib::Propagation::Proceed;
+                };
+                let (link, copy) = m.hit(event.position());
+                if let Some((at, code)) = copy {
+                    m.copy(at, &code);
+                }
+                if let Some(link) = link {
                     let new_tab = event.state().contains(gdk::ModifierType::CONTROL_MASK);
                     let ui = ui.clone();
                     // Following may close this tab: let the click finish first.
@@ -1152,14 +1216,16 @@ impl Ui {
         });
         let t = Rc::downgrade(tab);
         m.view.connect_motion_notify_event(move |view, event| {
-            let link = t
+            let (link, copy) = t
                 .upgrade()
-                .and_then(|t| t.markdown.as_ref()?.link_at(event.position()));
+                .and_then(|t| Some(t.markdown.as_ref()?.hit(event.position())))
+                .unwrap_or_default();
+            let tip = link.or(copy.map(|_| "Copy this code".into()));
             if let Some(window) = TextViewExt::window(view, gtk::TextWindowType::Text) {
-                let name = if link.is_some() { "pointer" } else { "text" };
+                let name = if tip.is_some() { "pointer" } else { "text" };
                 window.set_cursor(gdk::Cursor::from_name(&window.display(), name).as_ref());
             }
-            view.set_tooltip_text(link.as_deref());
+            view.set_tooltip_text(tip.as_deref());
             glib::Propagation::Proceed
         });
     }
@@ -1402,7 +1468,15 @@ impl Ui {
             }
             if current {
                 // Renaming touches the file's times, not its text.
-                tab.stamp.set(Stamp::of(&new));
+                // A relative link may lead to another file from its new place:
+                // then the old stamp stays, to reload or warn.
+                let now = Stamp::of(&new);
+                let same = now
+                    .zip(tab.stamp.get())
+                    .is_some_and(|(a, b)| a.same_text(&b));
+                if same {
+                    tab.stamp.set(now);
+                }
             }
             let kind = |p: &Path| (is_markdown(p), is_json(p), is_json_lines(p));
             if kind(&old) == kind(&new) {
@@ -2371,6 +2445,27 @@ mod tests {
         ui.notebook
             .set_current_page(ui.notebook.page_num(&before.page));
 
+        // A relative link leads elsewhere from another folder: no stale text.
+        for (dir, body) in [("one", "first"), ("two", "second")] {
+            fs::create_dir(root.join(dir)).unwrap();
+            fs::write(root.join(dir).join("t.txt"), body).unwrap();
+        }
+        std::os::unix::fs::symlink("t.txt", root.join("one/link.txt")).unwrap();
+        ui.open(&root.join("one/link.txt"), true);
+        let link = ui.current().unwrap();
+        ui.relocate(&root.join("one/link.txt"), "two/").unwrap();
+        settle(300);
+        assert_eq!(text(&link.buffer()), "second");
+        link.buffer().insert_at_cursor("mine ");
+        ui.relocate(&root.join("two/link.txt"), "one/").unwrap();
+        assert_eq!(link.save(false), Err(Unsaved::Changed));
+        assert_eq!(fs::read(root.join("one/t.txt")).unwrap(), b"first");
+        ui.close(&link);
+        fs::remove_dir_all(root.join("one")).unwrap();
+        fs::remove_dir_all(root.join("two")).unwrap();
+        ui.notebook
+            .set_current_page(ui.notebook.page_num(&before.page));
+
         // JSON opens as a tree. Broken files show their source and the line.
         settle(400);
         let json = ui.current().unwrap();
@@ -2589,6 +2684,27 @@ mod tests {
         if let Some(shot) = std::env::var_os("VARANDA_MARKDOWN_SHOT") {
             snapshot(&app, &shot);
         }
+        // The copy button, found where it is drawn.
+        let m = guide.markdown.as_ref().unwrap();
+        let (at, _, code) = m.copies.borrow()[0].clone();
+        assert_eq!(code, "fn main() {}");
+        let buffer = m.view.buffer().unwrap();
+        let place = m.view.iter_location(&buffer.iter_at_offset(at + 3));
+        let (x, y) = m.view.buffer_to_window_coords(
+            gtk::TextWindowType::Text,
+            place.x() + place.width() / 2,
+            place.y() + place.height() / 2,
+        );
+        assert_eq!(m.hit((x.into(), y.into())).1, Some((at, code.clone())));
+        let before = text(&buffer);
+        m.copy(at, &code);
+        assert!(text(&buffer).contains(markdown::COPIED));
+        let tags = |at| buffer.iter_at_offset(at).tags().len();
+        assert_eq!(tags(at), 2);
+        let copied = gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD).wait_for_text();
+        assert_eq!(copied.as_deref(), Some("fn main() {}"));
+        settle(1700);
+        assert_eq!((text(&buffer), tags(at)), (before, 2));
         flip(&ui);
         assert!(guide.is_text() && shown_text().starts_with("# Guide"));
         flip(&ui);

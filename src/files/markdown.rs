@@ -10,6 +10,9 @@ use crate::snippets::{
 use std::collections::HashMap;
 
 const MAX_BYTES: usize = 1024 * 1024;
+/// Same length, so swapping them moves nothing.
+pub const COPY: &str = "  Copy  ";
+pub const COPIED: &str = " Copied ";
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Mark {
@@ -24,6 +27,9 @@ pub enum Mark {
     Item(u8),
     Code,
     Table,
+    /// The line above a code block, and its copy button.
+    Bar,
+    Button,
     /// A blank line between blocks.
     Gap,
     Color(u32, bool),
@@ -35,6 +41,8 @@ pub struct Rendered {
     /// Character ranges.
     pub marks: Vec<(i32, i32, Mark)>,
     pub links: Vec<(i32, i32, String)>,
+    /// Copy buttons, with the code each one copies.
+    pub copies: Vec<(i32, i32, String)>,
     /// GitHub-style heading anchors and their offsets.
     pub anchors: Vec<(String, i32)>,
     /// Tables are laid out for a width, so they follow the window.
@@ -179,6 +187,17 @@ pub fn render(source: &str, columns: usize) -> Option<Rendered> {
             Node::Code(i) => {
                 let block = doc.blocks.get(i)?;
                 out.gap();
+                let bar = out.at;
+                out.push(COPY, &[Mark::Button]);
+                // Without the last line break, a shell does not run the paste.
+                let body = block.body.strip_suffix('\n').unwrap_or(&block.body);
+                out.copies.push((bar, out.at, body.into()));
+                if block.language != "text" {
+                    out.push("  ", &[]);
+                    out.push(&block.language, &[Mark::Dim]);
+                }
+                out.push("\n", &[]);
+                out.marks.push((bar, out.at, Mark::Bar));
                 let start = out.at;
                 for (from, to, rgb, italic) in highlight::code(&block.language, &block.body) {
                     out.marks
@@ -523,6 +542,10 @@ mod tests {
         assert_eq!(marked(&r, Mark::Strong), ["o guia"]);
         assert_eq!(marked(&r, Mark::Code), ["fn é() {}\n"]);
         assert_eq!(marked(&r, Mark::Link), ["guia"]);
+        assert_eq!(marked(&r, Mark::Button), [COPY]);
+        let (from, to, code) = &r.copies[0];
+        assert_eq!((to - from, code.as_str()), (8, "fn é() {}"));
+        assert_eq!(COPY.chars().count(), COPIED.chars().count());
         assert_eq!(r.links[0].2, "docs/a.md");
         let names: Vec<_> = r.anchors.iter().map(|a| a.0.as_str()).collect();
         assert_eq!(names, ["olá-mundo", "olá-mundo-1"]);
@@ -554,7 +577,7 @@ mod tests {
             images("wow![1] see [docs](x.md)"),
             "wow![1] see [docs](x.md)"
         );
-        assert!(text("---\r\ntitle: x\r\n---\r\nhi").starts_with("title: x\n"));
+        assert!(text("---\r\ntitle: x\r\n---\r\nhi").contains("yaml\ntitle: x\n"));
         let r = render("| a |\n|---|\n| **[y](z.md)** [`f`](x.md) |\n", 80).unwrap();
         assert!(r.text.contains("│ y f │"), "{}", r.text);
         assert_eq!(r.links.len(), 2);

@@ -61,6 +61,12 @@ impl Stamp {
             m.len(),
         )
     }
+    /// The same file with the same contents, though perhaps renamed.
+    fn same_text(&self, other: &Self) -> bool {
+        // Renaming changes only the third and fourth: the status time.
+        let text = |s: &Self| (s.0[0], s.0[1], s.0[4], s.1);
+        text(self) == text(other)
+    }
     fn of(path: &Path) -> Option<Self> {
         fs::metadata(path).ok().map(|m| Self::new(&m))
     }
