@@ -751,7 +751,7 @@ fn unhide_current(n: &str, p: &str) -> Result<()> {
 }
 
 const ATTACH: &str = "Attach (Ctrl+B then a)";
-const FILES: &str = "Files (Ctrl+B then Shift+E)";
+const EXPLORER: &str = "Explorer (Ctrl+B then Shift+E)";
 const ACCESS_GIT: &str = "Access Git (Ctrl+B then Shift+G)";
 const CODEX: &str = "Start Codex with Reader";
 const CLAUDE: &str = "Start Claude with Reader";
@@ -896,7 +896,7 @@ fn menu(p: &str, mode: &str, client: Option<&str>) -> Result<()> {
     for (section, actions) in [
         ("Workspace", &workspace[..]),
         ("Terminal", &terminal[..]),
-        ("Project", &[FILES, ACCESS_GIT][..]),
+        ("Project", &[EXPLORER, ACCESS_GIT][..]),
     ] {
         for (i, action) in actions.iter().enumerate() {
             items.extend([if i == 0 { section } else { "" }, *action]);
@@ -906,7 +906,7 @@ fn menu(p: &str, mode: &str, client: Option<&str>) -> Result<()> {
         return Ok(());
     };
     match action.as_str() {
-        FILES => return files::open(p),
+        EXPLORER => return files::open(p),
         ACCESS_GIT => return project::open_git(p),
         "Sound for agent questions…" => {
             if confirm("Play a short chime for questions and approval requests in all Varanda workspaces? Varanda checks the visible bottom lines of local Codex and Claude panes in memory. No text is saved.")? {

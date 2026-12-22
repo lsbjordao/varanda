@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercise the Files window on a private headless GTK display (broadwayd).
+# Exercise the Explorer window on a private headless GTK display (broadwayd).
 set -eu
 cd "$(dirname "$0")/.."
 bin=$(realpath "${1:-target/debug/varanda}")
@@ -65,6 +65,6 @@ mux kill-server
 sleep .5
 test "$(stop)" = "$first"
 test ! -e "$repo/wrong"
-echo "Files opens the pane's repository once and outlives the workspace."
+echo "Explorer opens the pane's repository once and outlives the workspace."
 INNER
 wait "$window"

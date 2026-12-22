@@ -43,7 +43,7 @@ These parts are Varanda’s own code. They need no extra program beyond the requ
 | Workspaces | Picker, saved layouts, autosave, toolbar and menus, terminal IDs and separate Bash histories |
 | Agent question chime | Detects new questions in Codex and Claude panes and synthesizes the two-note sound in code. No sound file is shipped. Only the playback goes to an external player. |
 | Attachments | The GTK tray window, file chooser, drag and drop, screenshot capture from the clipboard and the private cache. GTK reads clipboard images directly on Wayland and X11, so no clipboard tool is needed. |
-| Files | The GTK window with the folder tree, tabs, search, syntax highlighting, rendered Markdown and the JSON tree. Git, if installed, only finds the repository root. |
+| Explorer | The GTK window with the folder tree, tabs, search, syntax highlighting, rendered Markdown and the JSON tree. Git, if installed, only finds the repository root. |
 | Reader and Snippets | Markdown rendering, code block extraction, syntax highlighting, the desktop window, the terminal fallback, launch commands and hook handler. Copying text and opening links use external programs. |
 
 ### External programs
@@ -53,7 +53,7 @@ These parts are Varanda’s own code. They need no extra program beyond the requ
 | `tmux` 3.4 or later | `tmux` | Panes, sessions, toolbar and popups | **Required** | Varanda cannot run |
 | `zenity` | `zenity` | Workspace, folder, rename and confirmation dialogs | **Required** | Varanda cannot run |
 | `bash` | `bash` | The shell in every Varanda terminal | **Required** | Varanda cannot run |
-| GTK 3.24 | `libgtk-3-dev` and `pkg-config` · `gtk3-devel` · `gtk3`. The runtime library comes with these build packages. | Attachment tray, Reader and Files windows | **Required** to build and run | The build fails, or the binary does not start |
+| GTK 3.24 | `libgtk-3-dev` and `pkg-config` · `gtk3-devel` · `gtk3`. The runtime library comes with these build packages. | Attachment tray, Reader and Explorer windows | **Required** to build and run | The build fails, or the binary does not start |
 | `timeout` | `coreutils` | Time limits on tmux queries and on chime playback | Chime, Reader and Snippets | The chime stays silent and Reader cannot query panes. It is part of every standard Linux install. |
 | `paplay`, `pw-play` or `aplay` | `pulseaudio-utils` · `pulseaudio-utils` · `libpulse`<br>`pipewire-bin` · `pipewire-utils` · `pipewire`<br>`alsa-utils` (all three) | Playing the chime. Varanda tries them in this order and stops at the first one that works. One is enough. | Chime | The chime stays silent. `varanda chime test` reports the error. |
 | `wl-copy` | `wl-clipboard` | **Copy** in Reader and Snippets on Wayland | Reader and Snippets | Copy shows “Install wl-copy or xclip.” The agent’s own `/copy` still works. |
@@ -139,7 +139,7 @@ A reboot ends the live processes. Saved layouts survive. The last recorded foreg
 | To do this | Use |
 | --- | --- |
 | Open terminal actions | **Menu +** or **F12** |
-| Browse and read project files in a separate window | **Menu + → Project → Files** or **Ctrl+B** then **Shift+E** |
+| Browse and read project files in a separate window | **Menu + → Project → Explorer** or **Ctrl+B** then **Shift+E** |
 | Open a Git interface in a separate window | **Menu + → Project → Access Git** or **Ctrl+B** then **Shift+G** |
 | Add files and screenshots to an agent draft | **📎 Attach** or **Menu + → Attach** while Codex or Claude runs in the active pane, or **Ctrl+B** then **a** |
 | Enable or mute the chime across workspaces | **Menu + → Sound for agent questions…** or **Mute agent questions** |
@@ -160,20 +160,20 @@ A reboot ends the live processes. Saved layouts survive. The last recorded foreg
 
 Varanda saves after layout changes, renames, swaps, minimize and restore, divider releases and returns to the picker. An abrupt exit may lose recent changes. Mouse pointer feedback depends on tmux and your terminal.
 
-### Files
+### Explorer
 
-Focus a pane and choose **Menu + → Project → Files**, or press **Ctrl+B** then **Shift+E**. A separate window opens at the root of the pane’s Git repository, or at the pane’s current directory outside a repository. Each project has one window. Opening it again brings that window forward.
+Focus a pane and choose **Menu + → Project → Explorer**, or press **Ctrl+B** then **Shift+E**. A separate window opens at the root of the pane’s Git repository, or at the pane’s current directory outside a repository. Each project has one window. Opening it again brings that window forward.
 
 Click a folder to expand it and a file to read it. The file replaces the one in the current tab. To keep both, right-click it and choose **Open in new tab**. A file that is already open keeps its tab. Files changed by an agent or another program reload within about a second and keep your place.
 
-**Viewer** and **Editor** at the top right switch the mode of the current tab, as does **Ctrl+E**. Files open in Viewer, which is read-only and shows Markdown and JSON rendered. Editor shows the text for typing, and **Ctrl+S** saves it. New files open in Editor. A **●** marks a tab with unsaved text, and closing it asks first. A click in the tree never replaces an unsaved tab. If another program changes a file you are editing, your text stays and the status line says so. Saving then asks whether to overwrite the file or load it. Files that are not UTF-8 are read-only.
+Type in a file to edit it and press **Ctrl+S** to save. Markdown and JSON open rendered, with **Viewer** and **Editor** at the top right to switch between that and the text, as does **Ctrl+E**. New files open ready to type. A **●** marks a tab with unsaved text, and closing it asks first. A click in the tree never replaces an unsaved tab. If another program changes a file you are editing, your text stays and the status line says so. Saving then asks whether to overwrite the file or load it. Files that are not UTF-8 are read-only.
 
  File type icons are built in and come from [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme) under the [MIT license](src/files/icons/LICENSE). Hidden and Git-ignored files are listed. Only `.git` is left out.
 
 | Key | Action |
 | --- | --- |
 | **Ctrl+F** | Find in the file. **Enter** or **F3** goes to the next match, with **Shift** to the previous one, and **Esc** closes the search |
-| **Ctrl+E** | Switch between Viewer and Editor |
+| **Ctrl+E** | Switch between Viewer and Editor in Markdown and JSON |
 | **Ctrl+S** | Save |
 | **F2** | Rename or move the item selected in the tree |
 | **Delete** | Move the item selected in the tree to the trash |
@@ -322,7 +322,7 @@ Varanda uses a separate tmux server named `varanda` and one tmux window per work
 | --- | --- |
 | `$XDG_CACHE_HOME/varanda/attachments/` | Private per-terminal trays and clipboard captures. Defaults to `~/.cache/varanda/attachments/` |
 | `~/.config/varanda/reader/<id>.size` | Desktop Reader width and height for each terminal |
-| `~/.config/varanda/files.size` | Last width and height of the Files window |
+| `~/.config/varanda/files.size` | Last width and height of the Explorer window |
 | `~/.config/varanda/chime` | Presence of this file enables the question chime |
 | `~/.config/varanda/theme`, `borders`, `border-color` | The chosen theme, divider style and divider colour. Absent means the default. |
 | `$XDG_RUNTIME_DIR/varanda-reader/` | Opted-in prompts and final replies or code blocks by turn. Access expires after 30 minutes of inactivity |
@@ -372,6 +372,6 @@ python3 tests/themes.py target/debug/varanda
 bash tests/files.sh target/debug/varanda
 ```
 
-The Files test needs `broadwayd` (`libgtk-3-bin` on Ubuntu) and `dbus-run-session`. It draws on a private display, never on your desktop.
+The Explorer test needs `broadwayd` (`libgtk-3-bin` on Ubuntu) and `dbus-run-session`. It draws on a private display, never on your desktop.
 
 The upgrade regression uses temporary command doubles. The history test requires Python 3 and pexpect. It runs Bash in a temporary terminal with a simulated tmux identity. The tmux tests create separate servers. The chime test uses simulated agents and silent audio players. The Attachments test uses Xvfb, xclip, xwininfo, libXtst and Python 3. The dependency check test runs `varanda extra-deps` against stub programs on a private PATH and HOME. The themes test attaches a client to a private tmux server and drives the live popup with arrow keys. The minimize test drives a private tmux server through minimize, restore, Close terminal, End workspace, reopening from the picker and a shell exit. See [the test matrix](docs/attachments.md#reproducing-the-tests) for Wayland and optional CLI checks. For a desktop smoke test, create a disposable workspace, split it, rename and swap panes, then drag the divider. Detach and reconnect. End the workspace and reopen it to check paths, layout and separate histories.
