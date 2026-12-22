@@ -16,6 +16,7 @@ small,.mono{font:14px monospace}small{color:#23685c}.cta{display:inline-block;pa
 #panes{display:grid;grid-template-columns:1fr 1fr;gap:8px}article{border:1px solid #507e76;border-radius:6px;padding:14px;min-height:210px;overflow-wrap:anywhere;min-width:0}
 article b{display:block;color:#a8ebcc;margin-bottom:24px}article:last-child{grid-column:span 2;min-height:120px}i{color:#e7bd7e;font-style:normal}figure{margin:0;min-width:0}figcaption{margin-top:16px;font-size:13px;color:#425b58}
 section{border-top:1px solid #ced5ca;padding:36px 0}h2{letter-spacing:-1px;margin:0}pre{padding:20px;background:#e6ece2;border-radius:8px;overflow:auto;font:14px/1.8 monospace}
+.shot{display:block;width:100%;height:auto;margin-top:24px;border-radius:12px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:28px;margin-top:28px}.card{text-decoration:none;min-width:0}.card img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;object-position:top;border-radius:10px;background:#102425}.card b{display:block;margin-top:12px}.card span{color:#425b58;font-size:15px}
 @media(max-width:850px){main{display:block;padding:50px 0}figure{margin-top:42px}.demo{font-size:12px}article{padding:9px;min-height:170px}footer{flex-wrap:wrap}}
 </style>
 <nav><strong>◫ Varanda</strong><a href="https://github.com/lsbjordao/varanda">GitHub ↗</a></nav>
@@ -34,9 +35,20 @@ section{border-top:1px solid #ced5ca;padding:36px 0}h2{letter-spacing:-1px;margi
 </div></div>
 <figcaption>Interactive preview · Try Swap to exchange the two upper panes.</figcaption>
 </figure></main>
+<section id="features"><h2>See it running</h2>
+<img class="shot" src="images/workspace.png" width="1600" height="998" alt="Varanda workspace with a server, a test run and a shell in three named panes">
+<div class="grid">
+<a class="card" href="https://github.com/lsbjordao/varanda/blob/main/docs/tour.md"><img loading="lazy" src="images/picker.png" alt="Workspace picker"><b>Switch projects</b><span>Reconnect to running commands or reopen a saved layout.</span></a>
+<a class="card" href="https://github.com/lsbjordao/varanda/blob/main/docs/tour.md"><img loading="lazy" src="images/explorer-markdown.png" alt="Explorer with a rendered README"><b>Browse and edit files</b><span>Rendered Markdown, a JSON tree, search and editing.</span></a>
+<a class="card" href="https://github.com/lsbjordao/varanda/blob/main/docs/tour.md"><img loading="lazy" src="images/attachments.png" alt="Attachments tray"><b>Attach screenshots</b><span>Collect files and captures for a Codex or Claude Code draft.</span></a>
+<a class="card" href="https://github.com/lsbjordao/varanda/blob/main/docs/tour.md"><img loading="lazy" src="images/reader.png" alt="Reader window"><b>Read agent replies</b><span>Follow a conversation by turn in its own window.</span></a>
+<a class="card" href="https://github.com/lsbjordao/varanda/blob/main/docs/tour.md"><img loading="lazy" src="images/snippets.png" alt="Snippets view"><b>Copy one code block</b><span>Only the code, grouped by turn.</span></a>
+<a class="card" href="https://github.com/lsbjordao/varanda/blob/main/docs/tour.md"><img loading="lazy" src="images/themes.png" alt="Themes popup"><b>Change the look</b><span>Preview themes and dividers live.</span></a>
+</div>
+<p><a href="https://github.com/lsbjordao/varanda/blob/main/docs/tour.md">Take the full visual tour ↗</a></p></section>
 <section id="install"><h2>Get started on Linux</h2>
-<p>Use a graphical desktop with Bash, tmux 3.4 or later, Zenity and a current <a href="https://rustup.rs/">Rust toolchain</a>. On Ubuntu or Pop!_OS, run these commands in your terminal.</p>
-<pre>sudo apt install git build-essential tmux zenity
+<p>Use a graphical desktop with Bash, tmux 3.4 or later, Zenity, GTK 3.24 development files and a current <a href="https://rustup.rs/">Rust toolchain</a>. On Ubuntu or Pop!_OS, run these commands in your terminal.</p>
+<pre>sudo apt install git build-essential pkg-config libgtk-3-dev tmux zenity
 git clone https://github.com/lsbjordao/varanda.git
 cd varanda
 cargo install --locked --path . --force

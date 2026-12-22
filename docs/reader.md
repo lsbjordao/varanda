@@ -2,6 +2,8 @@
 
 Reader runs on demand in a local Linux tmux 3.4+ client. It shows submitted prompts and final replies from the main agent in that pane, in chronological order. The [validation report](reader-validation.md) lists the parts verified on real CLIs and the remaining checks. See [terminal snapshots](reader-snapshots.md) for all three views.
 
+![Reader window showing a prompt and a formatted reply with a table and a code block](images/reader.png)
+
 ## Choose what to retain
 
 The integration starts **off**. A hook alone grants no permission to store data. Launching an agent through one of the commands below grants permission for that run only.
@@ -58,6 +60,8 @@ If GTK cannot connect to a display, Varanda uses the terminal popup. In this fal
 **Menu +** and **F12** list the same entries for the active pane: **Reader** and **Snippets** in a Reader run, only **Snippets** in a blocks-only run, and neither when the pane has no opted-in agent. Select **Reader** for Rendered or **Snippets** to go straight to code. **F9** opens the first entry for the active pane: Rendered in a Reader run, Snippets in a blocks-only run. **Menu +** marks that entry with **(F9)**. In other panes F9 reaches the program as usual. Reader opens at the latest turn. The title shows the turn position, agent, pane label, latest UTC receipt time and block position when available.
 
 **Rendered** and **Raw** show the prompt as plain text followed by the agent’s reply. **Snippets** starts in **All** when there are multiple turns. Each turn has a numbered divider, including turns without code. Block numbering restarts at one in each turn. Click a turn to select it. Keyboard copy and link shortcuts apply to the selected turn. Each block’s **Copy** button always copies that block.
+
+![Snippets view with code blocks grouped under Turn 1 and Turn 2](images/snippets.png)
 
 | Control | Action |
 | --- | --- |

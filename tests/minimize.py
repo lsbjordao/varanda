@@ -10,6 +10,7 @@ import select
 import subprocess as sp
 import sys
 import tempfile
+import termios
 import time
 from pathlib import Path
 
@@ -240,5 +241,42 @@ with tempfile.TemporaryDirectory() as tmp:
         assert labels() == ["Tests"] and hidden() == []
         assert "minimized" not in status()
         print("When the last visible shell exits, the minimized terminal appears.")
+
+        # Reopening puts every terminal back in its own place, not just the
+        # same shape: with three or more, the order used to be reversed.
+        def places():
+            return tm("list-panes", "-t", "=Order:", "-F",
+                      "#{@label} #{pane_left},#{pane_top} #{pane_width}x#{pane_height} #{pane_active}")
+
+        for modern in ("off", "on"):
+            tm("set-option", "-gq", "new-layouts", modern)
+            one = tm("new-session", "-d", "-s", "Order", "-x", "160", "-y", "42", "-P", "-F", "#{pane_id}", "-c", tmp)
+            two = tm("split-window", "-v", "-t", one, "-P", "-F", "#{pane_id}", "-c", tmp)
+            three = tm("split-window", "-h", "-t", one, "-P", "-F", "#{pane_id}", "-c", tmp)
+            four = tm("split-window", "-h", "-l", "30", "-t", two, "-P", "-F", "#{pane_id}", "-c", tmp)
+            for i, pane in enumerate((one, two, three, four)):
+                tm("set-option", "-pt", pane, "@uid", f"order{i}")
+                tm("set-option", "-pt", pane, "@label", f"Order{i}")
+            tm("select-pane", "-t", three)
+            varanda("autosave", one)
+            before = places()
+            tm("kill-session", "-t", "=Order")
+            (root / "answers").write_text("Order\nCANCEL\n")
+            m, s = pty.openpty()
+            termios.tcsetwinsize(s, (43, 160))  # One row for the toolbar.
+            picker = sp.Popen([binary], env=env, cwd=root, stdin=s, stdout=s, stderr=s)
+            os.close(s)
+            wait(lambda: tm("list-clients", check=False) != "", "picker attach")
+            assert places() == before, (modern, before, places())
+            tm("kill-session", "-t", "=Order")
+            while picker.poll() is None:
+                if select.select([m], [], [], 0.05)[0]:
+                    try:
+                        os.read(m, 65536)
+                    except OSError:
+                        break
+            picker.wait(timeout=5)
+            os.close(m)
+        print("A reopened workspace keeps each terminal in its place.")
     finally:
         sp.run(["tmux", "-L", "varanda", "-f", "/dev/null", "kill-server"], env=env, capture_output=True)

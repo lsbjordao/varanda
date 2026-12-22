@@ -341,11 +341,14 @@ fn restore(n: &str) -> Result<()> {
         rows = std::mem::take(&mut hidden);
     }
     let mut first = String::new();
+    // tmux inserts a split right after its target and fills the layout in
+    // pane order, so each terminal must follow the previous one.
+    let mut last = String::new();
     let mut active = String::new();
     for (i, v) in rows.iter().enumerate() {
         let p = spawn(
             n,
-            if i == 0 { None } else { Some((&first, "-h")) },
+            if i == 0 { None } else { Some((&last, "-h")) },
             v[0],
             v[1],
             v[4],
@@ -357,8 +360,9 @@ fn restore(n: &str) -> Result<()> {
             cmd(&["select-layout", "-t", &first, "even-horizontal"])?;
         }
         if v[2] == "1" {
-            active = p
+            active = p.clone()
         }
+        last = p;
     }
     // Each minimized terminal starts beside the first and leaves at once,
     // so the saved layout still matches the visible panes.

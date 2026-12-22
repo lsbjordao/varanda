@@ -6,11 +6,21 @@ Keep a server, tests and an interactive shell in one window. Name the panes, dra
 
 Working with Codex CLI or Claude Code? You can [attach screenshots](#attachments) to a draft, [hear a chime](#agent-question-chime) when an agent asks a question, or [read a conversation and copy a code block](#optional-reader-and-snippets) without leaving the terminal.
 
-![Example workspace showing the Server and Tests panes above a full-width Shell](docs/workspace.svg)
+![Varanda workspace with a server, a test run and a shell in three named panes under a clickable toolbar](docs/images/workspace.png)
 
-[Install](#install) · [Dependencies](#dependencies) · [First workspace](#your-first-workspace) · [Controls](#everyday-controls) · [Session behavior](#what-stays-open) · [Upgrade](#update-and-troubleshoot) · [Release notes](CHANGELOG.md)
+[Visual tour](docs/tour.md) · [Install](#install) · [Dependencies](#dependencies) · [First workspace](#your-first-workspace) · [Controls](#everyday-controls) · [Session behavior](#what-stays-open) · [Upgrade](#update-and-troubleshoot) · [Release notes](CHANGELOG.md)
 
 Varanda runs in your terminal emulator. The Rust launcher uses Zenity for workspace and folder dialogs and GTK 3 for the attachment tray. tmux manages the panes and running processes. No AI agent is required to use Varanda.
+
+## What you can do
+
+| | |
+| --- | --- |
+| **[Switch projects](#what-stays-open)**<br>Pick a workspace and return to the same running commands.<br>[![Workspace picker with running and saved workspaces](docs/images/picker.png)](docs/tour.md#pick-a-workspace) | **[Browse and edit files](#explorer)**<br>Read Markdown and JSON, edit and search in a separate window.<br>[![Explorer showing a rendered README](docs/images/explorer-markdown.png)](docs/tour.md#read-markdown) |
+| **[Attach screenshots](#attachments)**<br>Collect files and captures, then paste them into an agent draft.<br>[![Attachments tray with two screenshots and a file](docs/images/attachments.png)](docs/tour.md#attach-files-and-screenshots) | **[Read agent replies](#optional-reader-and-snippets)**<br>Follow the conversation by turn and copy a single code block.<br>[![Reader showing a formatted reply](docs/images/reader.png)](docs/tour.md#read-a-conversation) |
+| **[Change the look](#themes)**<br>Preview eight themes, five divider styles and nine colours live.<br>[![Themes popup previewing Dracula](docs/images/themes.png)](docs/tour.md#change-the-colours) | **[Open Git](#access-git)**<br>Launch GitUI, Lazygit or Tig at the root of the pane's repository.<br>[![GitUI showing two changed files](docs/images/git.png)](docs/tour.md#open-a-git-interface) |
+
+You can also [minimize terminals](#minimize-terminals), [hear a chime](#agent-question-chime) when an agent needs you and [clear one terminal's history](#clear-command-history). The [visual tour](docs/tour.md) shows every feature.
 
 > **Running** reconnects you to the same processes. **Saved** opens fresh Bash shells in the last saved layout. Reopening a workspace never replays old commands.
 
@@ -117,6 +127,8 @@ To install what is missing, run:
 3. Click a pane to focus it. Use **✎** next to the active name to rename it, or **⇄ Swap** to exchange positions with another terminal. Drag a divider to resize.
 4. Click **Workspaces** to leave the session running. Select `Web` again to reconnect.
 
+![Workspace picker with Web running and two saved workspaces](docs/images/picker.png)
+
 Names accept up to 32 ASCII letters, digits, underscores and hyphens. A leading hyphen is reserved. Project directories may contain spaces. Avoid `#` and control characters in project paths.
 
 ## What stays open?
@@ -158,6 +170,8 @@ A reboot ends the live processes. Saved layouts survive. The last recorded foreg
 
 **Menu +** groups its actions into **Workspace**, **Terminal** and **Project** sections. The title shows the workspace name.
 
+![Menu + open over a workspace, with its Workspace and Terminal sections](docs/images/menu.png)
+
 Varanda saves after layout changes, renames, swaps, minimize and restore, divider releases and returns to the picker. An abrupt exit may lose recent changes. Mouse pointer feedback depends on tmux and your terminal.
 
 ### Explorer
@@ -169,6 +183,8 @@ Click a folder to expand it and a file to read it. The file replaces the one in 
 Type in a file to edit it and press **Ctrl+S** to save. Markdown and JSON open rendered, with **Viewer** and **Editor** at the top right to switch between that and the text, as does **Ctrl+E**. New files open ready to type. A **●** marks a tab with unsaved text, and closing it asks first. A click in the tree never replaces an unsaved tab. If another program changes a file you are editing, your text stays and the status line says so. Saving then asks whether to overwrite the file or load it. Files that are not UTF-8 are read-only.
 
  File type icons are built in and come from [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme) under the [MIT license](src/files/icons/LICENSE). Hidden and Git-ignored files are listed. Only `.git` is left out.
+
+![Explorer editing a Python file with a search, line numbers and an unsaved mark on the tab](docs/images/explorer-editor.png)
 
 | Key | Action |
 | --- | --- |
@@ -191,6 +207,8 @@ The two buttons at the top left create an empty file or a folder inside the sele
 The trash button, **Delete** or **Move to trash…** in the right-click menu removes the selected file or folder after a confirmation. It goes to your desktop’s trash, where you can restore it. On a disk without a trash, Varanda asks again before deleting permanently. Tabs with unsaved text stay open.
 
 JSON files open as a tree. Click a branch to open or close it, or use **Expand all** and **Collapse all** above the tree. Right-click a value to copy it, copy its path in `jq` form, or expand everything inside. **Ctrl+C** copies the selected value. Key order, repeated keys and numbers appear as written. JSON Lines files read as one list, and comments or trailing commas are accepted and reported. An invalid file opens as source with the line of the error. **Editor** switches to the text.
+
+![Explorer showing a JSON file as a collapsible tree](docs/images/explorer-json.png)
 
 Markdown files open rendered, with headings, lists, tables, quotes and highlighted code. **Editor** switches to the original text. **Copy** at the top right of a code block copies it. Click a link to open another project file in the same tab, or hold **Ctrl** for a new one. Web links open in your browser, and links that leave the project are refused. Images appear as links. Diagrams, formulas and HTML are not rendered. A file too complex to render opens as source.
 
@@ -215,11 +233,13 @@ Varanda looks for `xdg-terminal-exec` or `x-terminal-emulator` first. It can als
 
 **Menu + → Themes…** opens a small popup with three lists. Each change shows at once on the toolbar and the dividers behind the popup.
 
+![Themes popup with Dracula selected and already applied to the toolbar](docs/images/themes.png)
+
 | List | Choices |
 | --- | --- |
 | **Theme** | Toolbar colours: **Varanda** (default), **Nord**, **Dracula**, **Gruvbox**, **Solarized Dark**, **Monokai**, **Tokyo Night** and **Catppuccin Mocha** |
 | **Dividers** | **Lines** (default), **Soft lines**, **Lines in a gutter**, **Soft lines, active title only** and **Soft band without lines**. All but **Lines** use a wider title with the active terminal’s name highlighted. |
-| **Divider colour** | **Theme colour** (default) or **Blue**, **Teal**, **Green**, **Amber**, **Rose** and **Purple** |
+| **Divider colour** | **Theme colour** (default) or **Blue**, **Teal**, **Green**, **Amber**, **Rose**, **Purple**, **Cyan**, **Orange** and **Pink** |
 
 Use **↑ ↓** to preview, **Tab** or **← →** to switch lists, **Enter** to keep the choice and **Esc** or **q** to return to the saved one. Closing the terminal or detaching while the popup is open also undoes the preview. In a window narrower than 80 columns, the popup shows one list at a time with the list names as tabs. Below 40×14 it asks you to enlarge the window or use the shell commands. The choice applies to every workspace and survives `varanda --reload` and restarts. Themes change only Varanda’s toolbar and dividers. Your terminal’s own colours and font stay as they are.
 
@@ -240,6 +260,8 @@ Choosing a default removes its saved file.
 ### Minimize terminals
 
 **Minimize terminal** takes the active terminal off the screen without stopping it. Its program keeps running and the question chime still sounds for it. Reader, Snippets and Attach act on the terminal on screen, so use them after restoring it. The other terminals share the freed space. The last terminal on screen cannot be minimized. The item appears after `varanda --reload` has loaded the current toolbar.
+
+![Toolbar with the 1 minimized button after hiding the Tests terminal](docs/images/minimized.png)
 
 While any terminal is minimized, the toolbar shows **▾ N minimized**. Click it, or choose **Menu + → Restore minimized (N)…**, then pick one terminal or **All terminals**. A restored terminal opens beside the active one and takes the focus. When the last one returns, Varanda reapplies the layout and positions you had before the first minimize, provided the workspace has the same terminals. If you added or closed terminals in between, or reopened the workspace, the restored terminals stay where they were split in, beside the active one. A crowded window is first evened out into a grid.
 
@@ -272,6 +294,8 @@ The monitor skips questions already visible at startup, ordinary shell panes and
 3. Review thumbnails and sizes, use the arrows to reorder items or **×** to remove one. Closing the window keeps the pending tray for that terminal.
 4. Choose **Paste into terminal**. Check the image markers in Codex or Claude Code, finish your draft and submit it yourself. Other files are path references. Bash asks before inserting shell-quoted paths.
 
+![Attachments tray with two pasted screenshots and a JSON file](docs/images/attachments.png)
+
 Original files stay in place. Varanda keeps clipboard captures in a private cache. The default seven-day retention applies to orphaned captures. Pending items and files needed by a live pane stay protected. Run `varanda attachments clean` to remove eligible orphans immediately.
 
 See [Attachments setup, privacy and compatibility tests](docs/attachments.md) for supported prompts, retention and troubleshooting.
@@ -281,6 +305,8 @@ See [Attachments setup, privacy and compatibility tests](docs/attachments.md) fo
 **F9** opens Reader in a separate desktop window. Click back in any terminal to keep working while Reader stays open. Drag an edge or corner to resize it. Close with **×**. Reader and Snippets share the last window size for that terminal.
 
 Reader opens the pane’s conversation at the latest turn. Scroll up for earlier questions and replies, or press **[** and **]** to jump between turns. Use **Rendered** for formatted Markdown, **Snippets** for code grouped by turn and **Raw** for original Markdown. Press **Tab** to switch views. New replies appear on **Refresh**. If GTK cannot reach a display, Varanda falls back to the tmux popup, where **Esc** closes it.
+
+![Snippets listing code blocks from two turns, each with a Copy button](docs/images/snippets.png)
 
 **Off by default.** Prompts and replies may contain secrets. A Reader launch keeps submitted prompts and final replies received through hooks during that run. A Snippets-only launch keeps just fenced code and turn numbers. Neither imports old transcripts. The private runtime history expires after 30 minutes of inactivity and drops the oldest turns if the file would exceed 13 MiB. A clipboard manager may keep a copy longer. No background service is required.
 
