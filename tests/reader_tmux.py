@@ -197,7 +197,12 @@ with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as stack:
         terminal = rows.index("Terminal")
         assert rows[terminal + 1] == "New terminal on the right", rows
         assert [r for r in rows[::2] if r] == ["Workspace", "Terminal", "Project"], rows
-        assert rows[-2:] == ["Project", "Access Git (Ctrl+B then Shift+G)"], rows
+        assert rows[-4:] == [
+            "Project",
+            "Files (Ctrl+B then Shift+E)",
+            "",
+            "Access Git (Ctrl+B then Shift+G)",
+        ], rows
         assert rows[terminal - 1] == "End workspace" and len(rows) % 2 == 0, rows
         assert tm("display-message", "-p", "-t", shell, "#{@varanda_reader}") == ""
         # A running launched agent keeps its Reader entries.

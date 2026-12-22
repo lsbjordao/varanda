@@ -1,0 +1,25 @@
+.files, .files treeview.view, .files textview, .files textview text { background-color: #111c27; color: #dce7ed; }
+.files treeview.view { background-color: #192532; }
+.files treeview.view:hover { background-color: #223343; }
+.files treeview.view:selected { background-color: #30475e; color: #ffffff; }
+.files textview { font-family: monospace; font-size: 11pt; }
+.files textview.rendered { font-family: sans-serif; }
+.files textview border { background-color: #111c27; }
+.files textview text selection { background-color: #3f6486; color: #ffffff; }
+.files notebook, .files notebook > stack { background-color: #111c27; }
+.files notebook > header { background-color: #192532; border-color: #30475e; }
+.files notebook tab { background-color: #192532; color: #afc5d8; padding: 4px 10px; }
+.files notebook tab:checked { background-color: #111c27; color: #ffffff; box-shadow: inset 0 -2px #87dec1; }
+.files notebook tab label { color: inherit; }
+.files notebook tab button { background: none; border: 0; box-shadow: none; min-width: 18px; min-height: 18px; padding: 0; color: #afc5d8; }
+.files notebook tab button:hover { background: #405e79; }
+.files searchbar > revealer > box { background-color: #192532; border-color: #30475e; }
+.files .status { background-color: #192532; color: #afc5d8; padding: 5px 12px; }
+.files .notice { color: #afc5d8; padding: 24px; }
+.files treeview.view.json { background-color: #111c27; font-family: monospace; font-size: 11pt; }
+.files treeview.view.json:hover { background-color: #192532; }
+.files treeview.view.json:selected { background-color: #30475e; }
+.files .tools { background-color: #111c27; padding: 6px 10px; }
+.files .tools button { background: #30475e; color: #dce7ed; border: 0; border-radius: 6px; box-shadow: none; text-shadow: none; padding: 3px 10px; }
+.files .tools button:hover { background: #405e79; }
+.files .tools label { color: #afc5d8; }

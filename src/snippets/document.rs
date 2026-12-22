@@ -189,7 +189,12 @@ impl Document {
                 level = if following.starts_with('=') { 1 } else { 2 };
                 i += 1;
             }
-            let (prefix, text) = prefix(content);
+            // A heading keeps its number: "## 1. Setup" is not a list.
+            let (prefix, text) = if level > 0 {
+                (String::new(), content)
+            } else {
+                prefix(content)
+            };
             let first = self.urls.len();
             let line = self.inline(text);
             spans += line.len();
@@ -207,7 +212,7 @@ impl Document {
         }
         Ok(())
     }
-    fn inline(&mut self, mut s: &str) -> Line {
+    pub fn inline(&mut self, mut s: &str) -> Line {
         let mut line = Vec::new();
         let mut plain = String::new();
         let mut attempts = 0;
