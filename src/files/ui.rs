@@ -190,6 +190,7 @@ fn markdown_tag(mark: markdown::Mark, tag: &gtk::TextTag) {
             tag.set_property("family", "monospace");
             tag.set_property("scale", 0.85);
             tag.set_property("paragraph-background", "#22344a");
+            tag.set_property("justification", gtk::Justification::Right);
             tag.set_property("left-margin", MARGIN + 14);
             tag.set_property("pixels-above-lines", 4);
             tag.set_property("pixels-below-lines", 4);
